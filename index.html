@@ -2,183 +2,201 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#0d1526" />
-    <meta name="description" content="Solaris Vanguard — 3D WebGL hover-interceptor arena action game built with Three.js." />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpolygon points='16,2 30,24 16,19 2,24' fill='%23f5bc56'/%3E%3C/svg%3E" />
-    <title>Solaris Vanguard — 3D Arena Action</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0b1220" />
+    <title>Vive Games — Browser 3D Arcade</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpolygon points='16,2 30,24 16,19 2,24' fill='%23f5bc56'/%3E%3C/svg%3E"
+    />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #09101d;
+        --surface: rgba(16, 25, 43, 0.82);
+        --border: rgba(245, 188, 86, 0.28);
+        --gold: #f5bc56;
+        --gold-bright: #ffe299;
+        --cyan: #3ee8ff;
+        --text: #f3f1ea;
+        --muted: rgba(226, 232, 240, 0.72);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+        background:
+          radial-gradient(circle at 20% 0%, rgba(62, 232, 255, 0.12), transparent 45%),
+          radial-gradient(circle at 80% 10%, rgba(245, 188, 86, 0.16), transparent 48%),
+          var(--bg);
+        color: var(--text);
+        display: flex;
+        flex-direction: column;
+      }
+
+      header {
+        width: min(1040px, 92vw);
+        margin: 48px auto 28px;
+      }
+
+      .eyebrow {
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.28em;
+        color: var(--cyan);
+        text-transform: uppercase;
+      }
+
+      h1 {
+        margin: 8px 0 10px;
+        font-size: clamp(32px, 5vw, 52px);
+        letter-spacing: 0.08em;
+        line-height: 1.04;
+      }
+
+      h1 span {
+        color: var(--gold-bright);
+      }
+
+      .lead {
+        margin: 0;
+        max-width: 600px;
+        font-size: 15px;
+        line-height: 1.6;
+        color: var(--muted);
+      }
+
+      main {
+        width: min(1040px, 92vw);
+        margin: 8px auto 64px;
+        flex: 1;
+      }
+
+      .games-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+        gap: 20px;
+      }
+
+      .game-card {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 24px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        text-decoration: none;
+        color: inherit;
+        box-shadow: 0 18px 40px rgba(0, 0, 0, 0.36);
+        transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+      }
+
+      .game-card:hover {
+        transform: translateY(-4px);
+        border-color: var(--gold);
+        box-shadow: 0 24px 52px rgba(0, 0, 0, 0.48), 0 0 24px rgba(245, 188, 86, 0.16);
+      }
+
+      .tag-row {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 14px;
+      }
+
+      .tag {
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        padding: 4px 8px;
+        border-radius: 999px;
+        background: rgba(62, 232, 255, 0.12);
+        border: 1px solid rgba(62, 232, 255, 0.34);
+        color: var(--cyan);
+      }
+
+      .game-card h2 {
+        margin: 0 0 8px;
+        font-size: 22px;
+        letter-spacing: 0.06em;
+        color: var(--gold-bright);
+      }
+
+      .game-card p {
+        margin: 0 0 20px;
+        font-size: 14px;
+        line-height: 1.55;
+        color: var(--muted);
+      }
+
+      .play-cta {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 11px 18px;
+        background: linear-gradient(135deg, #f7c55e, #e8833a);
+        color: #140d06;
+        font-size: 13px;
+        font-weight: 900;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        border-radius: 6px;
+        align-self: flex-start;
+      }
+
+      footer {
+        width: min(1040px, 92vw);
+        margin: 0 auto 28px;
+        font-size: 12px;
+        color: var(--muted);
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        padding-top: 16px;
+      }
+
+      footer a {
+        color: var(--gold);
+        text-decoration: none;
+      }
+    </style>
   </head>
   <body>
-    <main id="app">
-      <canvas id="game-canvas" aria-label="Solaris Vanguard 3D game canvas"></canvas>
-      <div id="damage-vignette" aria-hidden="true"></div>
+    <header>
+      <div class="eyebrow">Browser Game Collection</div>
+      <h1>VIVE <span>GAMES</span></h1>
+      <p class="lead">
+        Playable 3D WebGL and browser games hosted directly on GitHub Pages. Select a game below to launch immediately on desktop or mobile.
+      </p>
+    </header>
 
-      <!-- Active Play HUD -->
-      <section id="hud" class="hud-hidden" aria-live="polite">
-        <div class="hud-top-left">
-          <div class="vital-cluster">
-            <div class="bar-row">
-              <span class="bar-label">HULL</span>
-              <div class="bar-track hull-track">
-                <div id="hull-fill" class="bar-fill hull-fill" style="width: 100%"></div>
-              </div>
-              <strong id="hull-value" class="bar-num">100</strong>
+    <main>
+      <section class="games-grid" aria-label="Available Games">
+        <a class="game-card" href="./solaris-vanguard/">
+          <div>
+            <div class="tag-row">
+              <span class="tag">Three.js 3D</span>
+              <span class="tag">Arena Action</span>
+              <span class="tag">Desktop + Mobile</span>
             </div>
-            <div class="bar-row">
-              <span class="bar-label">AEGIS</span>
-              <div class="bar-track shield-track">
-                <div id="shield-fill" class="bar-fill shield-fill" style="width: 100%"></div>
-              </div>
-              <strong id="shield-value" class="bar-num">50</strong>
-            </div>
-            <div class="bar-row nova-row">
-              <span class="bar-label nova-label">NOVA</span>
-              <div class="bar-track nova-track">
-                <div id="nova-fill" class="bar-fill nova-fill" style="width: 45%"></div>
-              </div>
-              <strong id="nova-value" class="bar-num">45%</strong>
-            </div>
+            <h2>SOLARIS VANGUARD</h2>
+            <p>
+              Pilot a solar-armored hover-interceptor across a suspended sunset citadel. Chain twin plasma volleys, thruster dashes, and Solar Nova shockwaves across five escalating waves and a flagship boss.
+            </p>
           </div>
-          <div id="dash-indicator" class="dash-pill ready">
-            <span class="dash-dot"></span>
-            <span>THRUSTER</span>
-            <div class="dash-track"><div id="dash-fill" class="dash-fill" style="width: 100%"></div></div>
-          </div>
-        </div>
-
-        <div class="hud-top-center">
-          <div class="wave-badge">
-            <span class="wave-eyebrow">SECTOR CITADEL</span>
-            <strong id="wave-value">WAVE 1 / 5</strong>
-            <span id="hostiles-value" class="wave-sub">5 HOSTILES</span>
-          </div>
-          <div id="boss-bar" class="boss-bar hidden">
-            <div class="boss-header">
-              <span class="boss-title">SOLARIS DREADNOUGHT</span>
-              <strong id="boss-hp-text">100%</strong>
-            </div>
-            <div class="boss-track">
-              <div id="boss-hp-fill" class="boss-fill" style="width: 100%"></div>
-            </div>
-          </div>
-        </div>
-
-        <div class="hud-top-right">
-          <div class="score-cluster">
-            <div class="score-col">
-              <span class="score-label">SCORE</span>
-              <strong id="score-value">0</strong>
-            </div>
-            <div id="combo-badge" class="combo-badge hidden">x1</div>
-          </div>
-          <div class="hud-actions">
-            <button id="mute-button" class="icon-btn" type="button" aria-label="Toggle audio" title="Mute / Unmute (M)">
-              <span id="mute-icon">SFX ON</span>
-            </button>
-            <button id="pause-button" class="icon-btn" type="button" aria-label="Pause game" title="Pause (P)">
-              <span>PAUSE</span>
-            </button>
-          </div>
-        </div>
-
-        <div id="wave-banner" class="wave-banner hidden" aria-hidden="true">
-          <span id="wave-banner-kicker">INCOMING WAVE</span>
-          <h2 id="wave-banner-title">FIRST CONTACT</h2>
-        </div>
-
-        <div class="desktop-controls-hint" aria-hidden="true">
-          <span><kbd>WASD</kbd> Move</span>
-          <span><kbd>LMB</kbd>/<kbd>SPACE</kbd> Fire</span>
-          <span><kbd>SHIFT</kbd> Dash</span>
-          <span><kbd>Q</kbd>/<kbd>RMB</kbd> Solar Nova</span>
-          <span><kbd>P</kbd> Pause</span>
-        </div>
+          <span class="play-cta">Play Now &rarr;</span>
+        </a>
       </section>
-
-      <!-- Title Screen Overlay -->
-      <section id="title-overlay" class="overlay visible" role="dialog" aria-label="Solaris Vanguard Title">
-        <div class="title-card">
-          <div class="title-crest">ORBITAL CITADEL DEFENSE</div>
-          <h1 class="game-title">SOLARIS<br /><span>VANGUARD</span></h1>
-          <p class="game-subtitle">
-            Pilot the solar hover-interceptor. Chain twin plasma volleys, thruster dashes, and Solar Nova shockwaves across five escalating waves.
-          </p>
-          <div class="title-actions">
-            <button id="start-button" class="primary-btn" type="button">LAUNCH SORTIE</button>
-          </div>
-          <div class="title-controls">
-            <div><strong>MOVE</strong><span>WASD / Arrows</span></div>
-            <div><strong>AIM &amp; FIRE</strong><span>Mouse / Space</span></div>
-            <div><strong>DASH</strong><span>Shift</span></div>
-            <div><strong>SOLAR NOVA</strong><span>Q / E / Right-Click</span></div>
-          </div>
-          <div id="title-best-score" class="best-score-line">BEST SCORE: 0</div>
-        </div>
-      </section>
-
-      <!-- Pause Overlay -->
-      <section id="pause-overlay" class="overlay" role="dialog" aria-label="Game Paused">
-        <div class="modal-card">
-          <div class="modal-kicker">SYSTEM STANDBY</div>
-          <h2>SORTIE PAUSED</h2>
-          <div class="modal-buttons">
-            <button id="resume-button" class="primary-btn" type="button">RESUME</button>
-            <button id="pause-restart-button" class="secondary-btn" type="button">RESTART SORTIE</button>
-            <button id="pause-mute-button" class="secondary-btn" type="button">TOGGLE AUDIO</button>
-          </div>
-        </div>
-      </section>
-
-      <!-- Victory / Mission Failed Overlay -->
-      <section id="end-overlay" class="overlay" role="dialog" aria-label="Mission Debrief">
-        <div class="modal-card end-card">
-          <div id="end-kicker" class="modal-kicker">CITADEL SECURED</div>
-          <h2 id="end-title">VICTORY</h2>
-          <p id="end-subtitle" class="end-subtitle">The Solaris Dreadnought has been neutralized.</p>
-          <div class="debrief-grid">
-            <div class="debrief-cell">
-              <span>FINAL SCORE</span>
-              <strong id="end-score">0</strong>
-            </div>
-            <div class="debrief-cell">
-              <span>BEST SCORE</span>
-              <strong id="end-best">0</strong>
-            </div>
-            <div class="debrief-cell">
-              <span>WAVE REACHED</span>
-              <strong id="end-wave">5 / 5</strong>
-            </div>
-            <div class="debrief-cell">
-              <span>MAX COMBO</span>
-              <strong id="end-combo">x1</strong>
-            </div>
-            <div class="debrief-cell">
-              <span>HOSTILES CLEARED</span>
-              <strong id="end-kills">0</strong>
-            </div>
-            <div class="debrief-cell">
-              <span>SORTIE TIME</span>
-              <strong id="end-time">00:00</strong>
-            </div>
-          </div>
-          <div class="modal-buttons">
-            <button id="restart-button" class="primary-btn" type="button">PLAY AGAIN (R)</button>
-          </div>
-        </div>
-      </section>
-
-      <!-- Mobile Touch Controls -->
-      <div id="touch-controls" aria-hidden="true">
-        <div id="touch-stick" role="presentation">
-          <div id="touch-knob"></div>
-        </div>
-        <div class="touch-action-cluster">
-          <button id="nova-button" class="touch-btn nova-touch-btn" type="button">NOVA</button>
-          <button id="dash-button" class="touch-btn dash-touch-btn" type="button">DASH</button>
-          <button id="fire-button" class="touch-btn fire-touch-btn" type="button">FIRE</button>
-        </div>
-      </div>
     </main>
-    <script type="module" src="/src/main.ts"></script>
+
+    <footer>
+      Hosted on GitHub Pages &middot;
+      <a href="https://github.com/debskr/vive-games" target="_blank" rel="noreferrer">debskr/vive-games</a>
+    </footer>
   </body>
 </html>

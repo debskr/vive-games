@@ -1,35 +1,21 @@
-# Solaris Vanguard
+# Vive Games
 
-A 3D WebGL hover-interceptor arena action game built with Three.js, TypeScript, Vite, and the [threejs-game-skills](https://github.com/majidmanzarpour/threejs-game-skills) workflow.
+A collection of web-based 3D & browser games organized in separate root folders and automatically published to GitHub Pages.
 
-**Play Live:** https://debskr.github.io/solaris-vanguard/
+- **Arcade Portal:** https://debskr.github.io/vive-games/
 
-## Gameplay
+## Games
 
-Pilot a solar-armored hover-interceptor across an elevated sunset citadel deck against five escalating sentinel waves culminating in the **Solaris Dreadnought** boss:
-
-- **Twin Solar Plasma Cannons**: Aim with the mouse (or automatic threat lock on touch/keyboard) and chain rapid-fire plasma volleys.
-- **Thruster Dash**: Burst across the arena with brief invulnerability frames, FOV punch, and plasma ribbon wakes.
-- **Solar Nova Pulse**: Build charge from hits, kills, and magnetized **Solar Cores**, then unleash a 5-beat shockwave that vaporizes enemy projectiles and shatters nearby hostiles.
-- **Tactical Arena**: Use the four sculpted capacitor pylons as cover against direct fire while dodging telegraphed mortar blast rings.
-
-## Controls
-
-| Action | Desktop | Mobile / Touch |
+| Game | Folder | Play Live |
 | --- | --- | --- |
-| Move | `W A S D` or Arrow Keys | Left Virtual Joystick |
-| Aim & Fire | Mouse + `Left Click` or `Space` | `FIRE` button (auto-aims nearest threat) |
-| Thruster Dash | `Shift` | `DASH` button |
-| Solar Nova Pulse | `Q`, `E`, or `Right Click` | `NOVA` button |
-| Pause / Mute / Retry | `P` / `M` / `R` | HUD buttons |
+| **Solaris Vanguard** — 3D Three.js hover-interceptor arena action | [`solaris-vanguard/`](./solaris-vanguard/) | https://debskr.github.io/vive-games/solaris-vanguard/ |
 
-## Development
+## Adding a New Game
 
-```bash
-npm install
-npm run dev
-npm run build
-npm run verify:visual
-```
+1. Create a new folder in the repository root using a URL-friendly slug (for example `neon-drift/` or `game-2/`).
+2. Either:
+   - Place a Node/Vite project inside that folder (with `base: './'` in `vite.config.ts` and a `build` script in `package.json` outputting to `dist/`), **or**
+   - Place static HTML/CSS/JS files with an `index.html` directly inside that folder.
+3. Add a card for your new game in the root [`index.html`](./index.html) and push to `main`.
 
-Append `?debug=1` to the URL to open the live `lil-gui` tuning panel.
+The GitHub Actions workflow [`.github/workflows/deploy-pages.yml`](./.github/workflows/deploy-pages.yml) automatically builds and publishes every game folder to `https://debskr.github.io/vive-games/<folder-name>/`.

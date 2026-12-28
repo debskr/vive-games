@@ -1,4 +1,4 @@
-name: Deploy Solaris Vanguard to GitHub Pages
+name: Deploy Vive Games to GitHub Pages
 
 on:
   push:
@@ -25,13 +25,48 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Build all games into pages-dist
+        run: |
+          set -euo pipefail
+          rm -rf pages-dist
+          mkdir -p pages-dist
+          touch pages-dist/.nojekyll
 
-      - name: Build production bundle
-        run: npm run build
+          if [ -f index.html ]; then
+            cp index.html pages-dist/index.html
+          fi
+
+          for dir in */; do
+            name="${dir%/}"
+            case "$name" in
+              .git|.github|pages-dist|node_modules)
+                continue
+                ;;
+            esac
+
+            if [ -f "$name/package.json" ] && node -e "const p=require('./$name/package.json'); process.exit(p.scripts && p.scripts.build ? 0 : 1)"; then
+              echo "==> Building Node/Vite game: $name"
+              (
+                cd "$name"
+                if [ -f package-lock.json ]; then
+                  npm ci
+                else
+                  npm install
+                fi
+                npm run build
+              )
+              mkdir -p "pages-dist/$name"
+              cp -R "$name/dist/." "pages-dist/$name/"
+            elif [ -f "$name/index.html" ]; then
+              echo "==> Copying static game: $name"
+              mkdir -p "pages-dist/$name"
+              cp -R "$name/." "pages-dist/$name/"
+            fi
+          done
+
+          echo "==> Published directories:"
+          ls -la pages-dist
 
       - name: Setup GitHub Pages
         uses: actions/configure-pages@v5
@@ -39,7 +74,7 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./dist
+          path: ./pages-dist
 
   deploy:
     environment:
