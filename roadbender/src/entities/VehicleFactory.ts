@@ -161,8 +161,13 @@ export function buildVehicleRig(classId: VehicleClassId, variantIndex: number): 
   });
 
   const root = new THREE.Group();
+  const headingGroup = new THREE.Group();
+  // Base sculpted geometry is authored facing -Z; rotate Math.PI so vehicles face +Z (chasing toward camera!)
+  headingGroup.rotation.y = Math.PI;
+  root.add(headingGroup);
+
   const bodyGroup = new THREE.Group();
-  root.add(bodyGroup);
+  headingGroup.add(bodyGroup);
 
   const frontWheelPivots: THREE.Group[] = [];
   const wheelMeshes: THREE.Object3D[] = [];
@@ -221,10 +226,10 @@ export function buildVehicleRig(classId: VehicleClassId, variantIndex: number): 
     trackGeo(addBox(bodyGroup, 0.44, 0.12, 0.14, 0.66, 0.56, -2.14, sharedHeadlightMat, false));
     trackGeo(addBox(bodyGroup, 1.76, 0.13, 0.1, 0, 0.68, 2.18, brakeLightMat, false));
 
-    addWheel(root, -0.96, 0.4, -1.36, 0.94, 1.08, true, frontWheelPivots, wheelMeshes);
-    addWheel(root, 0.96, 0.4, -1.36, 0.94, 1.08, true, frontWheelPivots, wheelMeshes);
-    addWheel(root, -1.0, 0.43, 1.38, 1.02, 1.24, false, frontWheelPivots, wheelMeshes);
-    addWheel(root, 1.0, 0.43, 1.38, 1.02, 1.24, false, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, -0.96, 0.4, -1.36, 0.94, 1.08, true, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, 0.96, 0.4, -1.36, 0.94, 1.08, true, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, -1.0, 0.43, 1.38, 1.02, 1.24, false, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, 1.0, 0.43, 1.38, 1.02, 1.24, false, frontWheelPivots, wheelMeshes);
     exhaustOffsets.push(new THREE.Vector3(-0.42, 0.34, 2.26), new THREE.Vector3(0.42, 0.34, 2.26));
     rearWheelOffsets.push(new THREE.Vector3(-0.98, 0.08, 1.38), new THREE.Vector3(0.98, 0.08, 1.38));
   } else if (classId === 'muscle') {
@@ -247,10 +252,10 @@ export function buildVehicleRig(classId: VehicleClassId, variantIndex: number): 
     trackGeo(addBox(bodyGroup, 0.62, 0.18, 0.1, -0.64, 0.72, 2.33, brakeLightMat, false));
     trackGeo(addBox(bodyGroup, 0.62, 0.18, 0.1, 0.64, 0.72, 2.33, brakeLightMat, false));
 
-    addWheel(root, -0.98, 0.42, -1.42, 1.0, 1.08, true, frontWheelPivots, wheelMeshes);
-    addWheel(root, 0.98, 0.42, -1.42, 1.0, 1.08, true, frontWheelPivots, wheelMeshes);
-    addWheel(root, -1.02, 0.45, 1.44, 1.06, 1.24, false, frontWheelPivots, wheelMeshes);
-    addWheel(root, 1.02, 0.45, 1.44, 1.06, 1.24, false, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, -0.98, 0.42, -1.42, 1.0, 1.08, true, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, 0.98, 0.42, -1.42, 1.0, 1.08, true, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, -1.02, 0.45, 1.44, 1.06, 1.24, false, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, 1.02, 0.45, 1.44, 1.06, 1.24, false, frontWheelPivots, wheelMeshes);
     exhaustOffsets.push(new THREE.Vector3(-0.62, 0.34, 2.4), new THREE.Vector3(0.62, 0.34, 2.4));
     rearWheelOffsets.push(new THREE.Vector3(-1.0, 0.08, 1.44), new THREE.Vector3(1.0, 0.08, 1.44));
   } else if (classId === 'pickup') {
@@ -284,10 +289,10 @@ export function buildVehicleRig(classId: VehicleClassId, variantIndex: number): 
     trackGeo(addBox(bodyGroup, 0.26, 0.38, 0.1, -0.92, 0.96, 2.57, brakeLightMat, false));
     trackGeo(addBox(bodyGroup, 0.26, 0.38, 0.1, 0.92, 0.96, 2.57, brakeLightMat, false));
 
-    addWheel(root, -1.06, 0.5, -1.62, 1.18, 1.24, true, frontWheelPivots, wheelMeshes);
-    addWheel(root, 1.06, 0.5, -1.62, 1.18, 1.24, true, frontWheelPivots, wheelMeshes);
-    addWheel(root, -1.06, 0.5, 1.58, 1.18, 1.24, false, frontWheelPivots, wheelMeshes);
-    addWheel(root, 1.06, 0.5, 1.58, 1.18, 1.24, false, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, -1.06, 0.5, -1.62, 1.18, 1.24, true, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, 1.06, 0.5, -1.62, 1.18, 1.24, true, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, -1.06, 0.5, 1.58, 1.18, 1.24, false, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, 1.06, 0.5, 1.58, 1.18, 1.24, false, frontWheelPivots, wheelMeshes);
     exhaustOffsets.push(new THREE.Vector3(0.66, 0.5, 2.6));
     rearWheelOffsets.push(new THREE.Vector3(-1.05, 0.1, 1.58), new THREE.Vector3(1.05, 0.1, 1.58));
   } else if (classId === 'suv') {
@@ -314,10 +319,10 @@ export function buildVehicleRig(classId: VehicleClassId, variantIndex: number): 
     trackGeo(addBox(bodyGroup, 0.32, 0.42, 0.1, -0.92, 1.02, 2.48, brakeLightMat, false));
     trackGeo(addBox(bodyGroup, 0.32, 0.42, 0.1, 0.92, 1.02, 2.48, brakeLightMat, false));
 
-    addWheel(root, -1.08, 0.48, -1.52, 1.14, 1.18, true, frontWheelPivots, wheelMeshes);
-    addWheel(root, 1.08, 0.48, -1.52, 1.14, 1.18, true, frontWheelPivots, wheelMeshes);
-    addWheel(root, -1.08, 0.48, 1.54, 1.14, 1.18, false, frontWheelPivots, wheelMeshes);
-    addWheel(root, 1.08, 0.48, 1.54, 1.14, 1.18, false, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, -1.08, 0.48, -1.52, 1.14, 1.18, true, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, 1.08, 0.48, -1.52, 1.14, 1.18, true, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, -1.08, 0.48, 1.54, 1.14, 1.18, false, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, 1.08, 0.48, 1.54, 1.14, 1.18, false, frontWheelPivots, wheelMeshes);
     exhaustOffsets.push(new THREE.Vector3(-0.68, 0.46, 2.52), new THREE.Vector3(0.68, 0.46, 2.52));
     rearWheelOffsets.push(new THREE.Vector3(-1.06, 0.1, 1.54), new THREE.Vector3(1.06, 0.1, 1.54));
   } else if (classId === 'bus') {
@@ -343,10 +348,10 @@ export function buildVehicleRig(classId: VehicleClassId, variantIndex: number): 
     // Upper rear roof brake strip
     trackGeo(addBox(bodyGroup, 2.1, 0.14, 0.12, 0, 2.54, 4.24, brakeLightMat, false));
 
-    addWheel(root, -1.2, 0.52, -2.75, 1.22, 1.22, true, frontWheelPivots, wheelMeshes);
-    addWheel(root, 1.2, 0.52, -2.75, 1.22, 1.22, true, frontWheelPivots, wheelMeshes);
-    addWheel(root, -1.2, 0.52, 2.35, 1.22, 1.35, false, frontWheelPivots, wheelMeshes);
-    addWheel(root, 1.2, 0.52, 2.35, 1.22, 1.35, false, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, -1.2, 0.52, -2.75, 1.22, 1.22, true, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, 1.2, 0.52, -2.75, 1.22, 1.22, true, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, -1.2, 0.52, 2.35, 1.22, 1.35, false, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, 1.2, 0.52, 2.35, 1.22, 1.35, false, frontWheelPivots, wheelMeshes);
     exhaustOffsets.push(new THREE.Vector3(-0.92, 0.42, 4.3));
     rearWheelOffsets.push(new THREE.Vector3(-1.2, 0.1, 2.35), new THREE.Vector3(1.2, 0.1, 2.35));
   } else {
@@ -379,12 +384,12 @@ export function buildVehicleRig(classId: VehicleClassId, variantIndex: number): 
     trackGeo(addBox(bodyGroup, 0.62, 0.28, 0.12, 0.86, 0.92, 4.67, brakeLightMat, false));
 
     // 6 heavy wheels (front steer + twin rear drive/trailer axles)
-    addWheel(root, -1.24, 0.54, -3.45, 1.28, 1.28, true, frontWheelPivots, wheelMeshes);
-    addWheel(root, 1.24, 0.54, -3.45, 1.28, 1.28, true, frontWheelPivots, wheelMeshes);
-    addWheel(root, -1.24, 0.54, 1.65, 1.28, 1.4, false, frontWheelPivots, wheelMeshes);
-    addWheel(root, 1.24, 0.54, 1.65, 1.28, 1.4, false, frontWheelPivots, wheelMeshes);
-    addWheel(root, -1.24, 0.54, 3.28, 1.28, 1.4, false, frontWheelPivots, wheelMeshes);
-    addWheel(root, 1.24, 0.54, 3.28, 1.28, 1.4, false, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, -1.24, 0.54, -3.45, 1.28, 1.28, true, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, 1.24, 0.54, -3.45, 1.28, 1.28, true, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, -1.24, 0.54, 1.65, 1.28, 1.4, false, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, 1.24, 0.54, 1.65, 1.28, 1.4, false, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, -1.24, 0.54, 3.28, 1.28, 1.4, false, frontWheelPivots, wheelMeshes);
+    addWheel(headingGroup, 1.24, 0.54, 3.28, 1.28, 1.4, false, frontWheelPivots, wheelMeshes);
     exhaustOffsets.push(new THREE.Vector3(-1.26, 3.16, -0.82), new THREE.Vector3(1.26, 3.16, -0.82));
     rearWheelOffsets.push(new THREE.Vector3(-1.22, 0.1, 3.28), new THREE.Vector3(1.22, 0.1, 3.28));
   }

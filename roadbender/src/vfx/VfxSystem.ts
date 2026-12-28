@@ -389,6 +389,28 @@ export class VfxSystem {
     }
   }
 
+  emitCubeShatter(x: number, y: number, z: number): void {
+    for (let i = 0; i < 20; i += 1) {
+      const sp = this.sparks[this.sparkCursor];
+      this.sparkCursor = (this.sparkCursor + 1) % SPARK_POOL;
+      sp.active = true;
+      sp.x = x + this.rng.range(-0.35, 0.35);
+      sp.y = y + this.rng.range(-0.15, 0.35);
+      sp.z = z + this.rng.range(-0.35, 0.35);
+      sp.vx = this.rng.range(-15, 15);
+      sp.vy = this.rng.range(6, 18);
+      sp.vz = this.rng.range(-14, 14);
+      sp.age = 0;
+      sp.life = this.rng.range(0.32, 0.65);
+      sp.scale = this.rng.range(1.1, 2.2);
+      // Neon emerald-lime cube shards!
+      sp.r = 0.45;
+      sp.g = 3.2;
+      sp.b = 0.72;
+    }
+    this.emitTireSmoke(x, y + 0.3, z, 1.2, false);
+  }
+
   emitCanyonExplosion(x: number, y: number, z: number, massScale = 1.0): void {
     const scale = Math.max(0.85, Math.min(1.65, 0.72 + massScale * 0.42));
 
@@ -507,7 +529,7 @@ export class VfxSystem {
       const t = p.age / p.life;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.z += (p.vz + roadSpeed * 0.35) * dt;
+      p.z += (p.vz - roadSpeed * 0.45) * dt;
       p.vy *= Math.exp(-dt * 1.6);
 
       const fade = Math.sin(t * Math.PI);
@@ -553,7 +575,7 @@ export class VfxSystem {
       sp.vy -= 28 * dt;
       sp.x += sp.vx * dt;
       sp.y += sp.vy * dt;
-      sp.z += (sp.vz + roadSpeed * 0.25) * dt;
+      sp.z += (sp.vz - roadSpeed * 0.35) * dt;
 
       this.dirScratch.set(sp.vx, sp.vy, sp.vz);
       const speed = this.dirScratch.length();
@@ -600,7 +622,7 @@ export class VfxSystem {
       d.vy -= 34 * dt;
       d.x += d.vx * dt;
       d.y += d.vy * dt;
-      d.z += (d.vz + roadSpeed * 0.25) * dt;
+      d.z += (d.vz - roadSpeed * 0.35) * dt;
       d.rx += d.avx * dt;
       d.ry += d.avy * dt;
       d.rz += d.avz * dt;
@@ -626,7 +648,7 @@ export class VfxSystem {
         continue;
       }
 
-      e.z += roadSpeed * 0.28 * dt;
+      e.z -= roadSpeed * 0.35 * dt;
       const flashEase = 1 - Math.pow(1 - Math.min(1, t * 2.8), 3);
       const flashFade = Math.max(0, 1 - t * 2.4);
       e.flashMesh.position.set(e.x, e.y + t * 4.5, e.z);
@@ -639,14 +661,14 @@ export class VfxSystem {
       e.ringMat.opacity = (1 - t) * 0.82;
     }
 
-    // 5. Update Slipstream Speed Streaks
-    const streakSpeed = roadSpeed * (1.8 + whipEnergy * 0.9);
+    // 5. Update Slipstream Speed Streaks (receding backward along -Z)
+    const streakSpeed = roadSpeed * (1.5 + whipEnergy * 0.7);
     const streakStretch = 0.85 + whipEnergy * 0.85;
     for (let i = 0; i < STREAK_COUNT; i += 1) {
       const st = this.streaks[i];
-      st.z += streakSpeed * dt;
-      if (st.z > 24) {
-        st.z -= 146;
+      st.z -= streakSpeed * dt;
+      if (st.z < -122) {
+        st.z += 146;
       }
       this.dummy.position.set(st.x, st.y, st.z);
       this.dummy.rotation.set(0, 0, 0);

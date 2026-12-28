@@ -12,8 +12,10 @@ import { InputController } from '../core/InputController';
 import { SeededRng } from '../utils/random';
 import { BendingRoad, RoadSample } from '../world/BendingRoad';
 import { CanyonWorld } from '../world/CanyonWorld';
+import { HazardCubeManager } from '../entities/HazardCubes';
 import {
   CollisionEvent,
+  CubeHitEvent,
   DriftEmitEvent,
   VehicleManager,
   WreckEvent,
@@ -25,10 +27,10 @@ import { AudioSystem } from '../systems/AudioSystem';
 import { Hud } from '../systems/Hud';
 import { GamePhase, RoadbenderDiagnostics } from '../vite-env';
 
-const BASE_FOV = 56;
+const BASE_FOV = 54;
 const FIXED_DT = 1 / 60;
-const WHIP_COOLDOWN_SEC = 3.2;
-const COMBO_WINDOW_SEC = 4.6;
+const CUBE_COOLDOWN_SEC = 0.55;
+const COMBO_WINDOW_SEC = 5.0;
 
 export class Game {
   private readonly canvas: HTMLCanvasElement;
@@ -40,10 +42,12 @@ export class Game {
   private readonly impactPass: ImpactPostPass;
   private readonly pmremEnv: THREE.WebGLRenderTarget;
   private readonly sunLight: THREE.DirectionalLight;
+  private readonly maxDpr: number;
 
   private readonly rng = new SeededRng(2026);
   private readonly road: BendingRoad;
   private readonly canyon: CanyonWorld;
+  private readonly hazardCubes: HazardCubeManager;
   private readonly vehicles: VehicleManager;
   private readonly vfx: VfxSystem;
   private readonly feel = new FeelSystem();
@@ -55,7 +59,7 @@ export class Game {
 
   // Game state
   private phase: GamePhase = 'title';
-  private convoySize: 16 | 24 = 16;
+  private convoySize: 12 | 20 = 12;
   private elapsedSec = 0;
   private simTime = 0;
   private frameCount = 0;
@@ -63,34 +67,34 @@ export class Game {
   private combo = 0;
   private maxCombo = 1;
   private comboTimer = 0;
-  private whipCharge = 1;
+  private cubeCharge = 1;
   private finishDelayTimer = -1;
   private pausedForScreenshot = false;
   private fpsSmooth = 60;
 
-  // Camera smoothing scratch
+  // Reverse-chase camera smoothing (anchored at road head looking back at oncoming pack!)
   private camX = 0;
+  private camY = 14;
   private camLookX = 0;
-  private readonly packFocus = new THREE.Vector3();
-  private readonly midSample: RoadSample = {
+  private camLookY = 2;
+  private readonly backSample: RoadSample = {
     centerX: 0,
-    y: 0,
+    y: 2,
     tangentX: 0,
+    slopeY: 0,
     curvature: 0,
-    velX: 0,
-    accelX: 0,
+    crestCurvature: 0,
     bankAngle: 0,
-    crestBoost: 0,
     halfWidth: 7.4,
+    vergeHalfWidth: 9.05,
   };
   private readonly projScratch = new THREE.Vector3();
 
-  // Reusable per-tick event arrays (zero GC allocations)
+  // Reusable per-tick event buffers
   private readonly collisionBuf: CollisionEvent[] = [];
   private readonly driftBuf: DriftEmitEvent[] = [];
+  private readonly cubeHitBuf: CubeHitEvent[] = [];
   private readonly wreckBuf: WreckEvent[] = [];
-
-  private readonly maxDpr: number;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -109,51 +113,55 @@ export class Game {
     this.maxDpr = isSoftwareRenderer ? 1 : isMobile ? 1.5 : 2;
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(0xb66a44, 0.0025);
+    this.scene.fog = new THREE.FogExp2(0xb66a44, 0.0028);
 
     this.camera = new THREE.PerspectiveCamera(BASE_FOV, 16 / 9, 0.5, 580);
-    this.camera.position.set(0, 17.5, 16.5);
-    this.camera.lookAt(0, 0, -42);
+    this.camera.position.set(0, 14, 21);
+    this.camera.lookAt(0, 2, -38);
 
-    // RoomEnvironment IBL for realistic metallic clearcoat paint & glass reflections
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.pmremEnv = pmrem.fromScene(new RoomEnvironment(), 0.04);
     this.scene.environment = this.pmremEnv.texture;
-    this.scene.environmentIntensity = 0.78;
+    this.scene.environmentIntensity = 0.8;
     pmrem.dispose();
 
-    // Golden-Hour Coastal Canyon Lighting Rig
-    const hemi = new THREE.HemisphereLight(0x9bc8ff, 0x6b3a24, 0.85);
+    const hemi = new THREE.HemisphereLight(0x9bc8ff, 0x6b3a24, 0.88);
     this.scene.add(hemi);
 
     const shadowRes = isSoftwareRenderer || isMobile ? 1024 : 2048;
     this.sunLight = new THREE.DirectionalLight(0xffcb8c, 2.35);
-    this.sunLight.position.set(-48, 52, -45);
+    this.sunLight.position.set(-48, 56, 25);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(shadowRes, shadowRes);
     this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 210;
-    this.sunLight.shadow.camera.left = -56;
-    this.sunLight.shadow.camera.right = 56;
-    this.sunLight.shadow.camera.top = 56;
-    this.sunLight.shadow.camera.bottom = -56;
+    this.sunLight.shadow.camera.far = 220;
+    this.sunLight.shadow.camera.left = -64;
+    this.sunLight.shadow.camera.right = 64;
+    this.sunLight.shadow.camera.top = 64;
+    this.sunLight.shadow.camera.bottom = -64;
     this.sunLight.shadow.bias = -0.0005;
     this.scene.add(this.sunLight, this.sunLight.target);
 
-    // Subtle cool canyon rim fill light from opposite flank
     const rimFill = new THREE.DirectionalLight(0x6eb8ff, 0.62);
-    rimFill.position.set(42, 22, 30);
+    rimFill.position.set(42, 24, -40);
     this.scene.add(rimFill);
 
-    // World, Dynamic Road, Vehicles, VFX
+    // World, Extruded 3D Road, Kinetic Cubes, Head-On Convoy, VFX
     this.canyon = new CanyonWorld(this.rng);
     this.road = new BendingRoad();
+    this.hazardCubes = new HazardCubeManager();
     this.vehicles = new VehicleManager(this.rng);
     this.vfx = new VfxSystem(this.rng);
 
-    this.scene.add(this.canyon.group, this.road.group, this.vehicles.group, this.vfx.group);
+    this.scene.add(
+      this.canyon.group,
+      this.road.group,
+      this.hazardCubes.group,
+      this.vehicles.group,
+      this.vfx.group,
+    );
 
-    // HalfFloatType HDR EffectComposer + Selective Bloom + ImpactPostPass
+    // HalfFloatType HDR Composer + Selective Bloom + ImpactPostPass
     const initResize = resizeRenderer(this.renderer, this.camera, this.maxDpr);
     const rt = new THREE.WebGLRenderTarget(initResize.width, initResize.height, {
       type: THREE.HalfFloatType,
@@ -197,12 +205,12 @@ export class Game {
       onReturnTitle: () => this.returnToTitle(),
       onPauseClick: () => this.togglePause(),
       onMuteClick: () => this.toggleMute(),
-      onWhipClick: () => this.input.queueWhipSnap(),
+      onDropCubeClick: () => this.input.queueDropCube(0),
     });
-    this.input.attachTouchControls(this.hud.touchSliderEl, this.hud.touchWhipBtn);
+    this.input.attachTouchControls(this.hud.touchPadEl, this.hud.touchCubeBtn);
 
-    // Start live animated background scene on Title screen
-    this.vehicles.setupConvoy(16, this.road);
+    // Boot live head-on attract scene behind title screen
+    this.vehicles.setupConvoy(12, this.road);
     this.hud.setPhase('title');
 
     this.setupTestHooks();
@@ -221,7 +229,7 @@ export class Game {
     this.loop.start();
   }
 
-  private startNewRun(convoySize: 16 | 24): void {
+  private startNewRun(convoySize: 12 | 20): void {
     this.audio.unlock();
     this.convoySize = convoySize;
     this.phase = 'playing';
@@ -230,17 +238,21 @@ export class Game {
     this.combo = 0;
     this.maxCombo = 1;
     this.comboTimer = 0;
-    this.whipCharge = 1;
+    this.cubeCharge = 1;
     this.finishDelayTimer = -1;
-    this.camX = 0;
-    this.camLookX = 0;
 
     this.input.resetTransient();
     this.road.reset();
+    this.hazardCubes.reset();
     this.vfx.reset();
     this.feel.reset();
     this.impactPass.reset();
     this.vehicles.setupConvoy(convoySize, this.road);
+
+    this.camX = this.road.getHeadX();
+    this.camY = this.road.getHeadY() + 12.5;
+    this.camLookX = this.road.getHeadX();
+    this.camLookY = this.road.getHeadY();
 
     this.hud.clearKillFeed();
     this.hud.initPips(this.vehicles.getStatusPips());
@@ -252,6 +264,7 @@ export class Game {
     this.phase = 'title';
     this.finishDelayTimer = -1;
     this.road.reset();
+    this.hazardCubes.reset();
     this.vfx.reset();
     this.feel.reset();
     this.impactPass.reset();
@@ -284,56 +297,63 @@ export class Game {
     const dt = this.feel.stepSimulationDelta(rawDt);
     this.simTime += dt;
 
-    let bendInput = 0;
-    let paceDelta = 0;
+    let steerX = 0;
+    let steerY = 0;
+    let slowPace = false;
     const isDemo = this.phase === 'title' || this.phase === 'gameover';
 
     if (this.phase === 'playing') {
       this.elapsedSec += dt;
       const inputState = this.input.sample();
-      bendInput = inputState.bendTarget;
-      paceDelta = inputState.paceDelta;
+      steerX = inputState.steerX;
+      steerY = inputState.steerY;
+      slowPace = inputState.slowPace;
 
-      // Recharge Whip-Snap shockwave
-      this.whipCharge = Math.min(1, this.whipCharge + dt / WHIP_COOLDOWN_SEC);
+      this.cubeCharge = Math.min(1, this.cubeCharge + dt / CUBE_COOLDOWN_SEC);
 
-      if (inputState.whipSnapTriggered && this.whipCharge >= 0.99) {
-        this.whipCharge = 0;
-        this.road.triggerWhipSnap(bendInput);
-        this.feel.addTrauma(0.42);
-        this.feel.punchFov(5.2);
-        this.impactPass.triggerImpact(0.5, 0.56, 0.85, 0xffaa44);
+      if (inputState.dropCubeTriggered && this.cubeCharge >= 0.99) {
+        this.cubeCharge = 0;
+        const pos = this.hazardCubes.spawnOnRoad(this.road, inputState.dropLaneX);
+        this.vfx.emitTireSmoke(pos.x, pos.y - 1.2, pos.z, 0.5, false);
         this.audio.playWhipSnap();
       }
 
       if (this.comboTimer > 0) {
         this.comboTimer = Math.max(0, this.comboTimer - dt);
-        if (this.comboTimer === 0) {
-          this.combo = 0;
-        }
+        if (this.comboTimer === 0) this.combo = 0;
       }
     } else if (this.phase === 'title') {
-      // Dramatic living attract-mode S-curves on the Title screen!
-      bendInput = Math.sin(this.simTime * 0.72) * 0.62 + Math.sin(this.simTime * 1.45) * 0.22;
-      paceDelta = 0.25;
+      // Scenic rolling hills & gentle curves in attract mode with oncoming headlights!
+      steerX = Math.sin(this.simTime * 0.65) * 0.45;
+      steerY = Math.sin(this.simTime * 0.92) * 0.42;
     } else {
-      // Gentle cinematic road sway behind Game Over screen
-      bendInput = Math.sin(this.simTime * 0.45) * 0.35;
-      paceDelta = -0.3;
+      steerX = Math.sin(this.simTime * 0.4) * 0.3;
+      steerY = Math.cos(this.simTime * 0.5) * 0.25;
     }
 
-    // Update Bending Road & Canyon Environment
-    this.road.update(dt, this.simTime, bendInput, paceDelta);
-    this.canyon.update(dt, this.simTime, this.road.getRoadSpeed());
+    // 1. Extrude 3D highway ribbon (curves + hills/drops!)
+    this.road.update(dt, steerX, steerY, slowPace);
+    this.canyon.update(dt, this.simTime, this.road.getRoadSpeed(), this.road.getHeadX());
+    this.hazardCubes.update(dt, this.road);
 
-    // Simulate Drifting & Fighting Convoy Vehicles
+    // 2. Simulate oncoming chasing pack
     this.collisionBuf.length = 0;
     this.driftBuf.length = 0;
+    this.cubeHitBuf.length = 0;
     this.wreckBuf.length = 0;
 
-    this.vehicles.update(dt, this.road, isDemo, this.collisionBuf, this.driftBuf, this.wreckBuf);
+    this.vehicles.update(
+      dt,
+      this.road,
+      this.hazardCubes,
+      isDemo,
+      this.collisionBuf,
+      this.driftBuf,
+      this.cubeHitBuf,
+      this.wreckBuf,
+    );
 
-    // Emit VFX & Audio from simulation events
+    // 3. Emit VFX & Audio
     for (const c of this.collisionBuf) {
       this.vfx.emitCollisionSparks(c.x, c.y, c.z, c.intensity, c.isEdgeScrape);
       if (!isDemo) {
@@ -341,6 +361,15 @@ export class Game {
         if (!c.isEdgeScrape && c.intensity > 0.6) {
           this.feel.addTrauma(0.11);
         }
+      }
+    }
+
+    for (const h of this.cubeHitBuf) {
+      this.vfx.emitCubeShatter(h.x, h.y, h.z);
+      if (!isDemo) {
+        this.audio.playCollision(1.2);
+        this.feel.addTrauma(0.24);
+        this.feel.punchFov(2.8);
       }
     }
 
@@ -356,7 +385,7 @@ export class Game {
       this.handleVehicleWreck(w);
     }
 
-    // Check delayed transition to Game Over once the final vehicle detonates
+    // 4. Transition to Game Over once the last car explodes
     if (this.phase === 'playing' && this.finishDelayTimer >= 0) {
       this.finishDelayTimer -= rawDt;
       if (this.finishDelayTimer <= 0) {
@@ -373,14 +402,13 @@ export class Game {
       }
     }
 
-    // Update VFX, Optical Post-Pass & Continuous Motorsport Audio
-    const whipEnergy = this.road.getWhipEnergy();
-    this.vfx.update(dt, this.camera, this.road.getRoadSpeed(), whipEnergy);
-    this.impactPass.update(rawDt, whipEnergy);
+    const intensity = this.road.getCurveIntensity();
+    this.vfx.update(dt, this.camera, this.road.getRoadSpeed(), intensity);
+    this.impactPass.update(rawDt, intensity * 0.7);
     this.audio.updateContinuous(
       this.phase === 'playing',
       this.road.getRoadSpeed(),
-      whipEnergy,
+      intensity,
       this.vehicles.getMaxDriftIntensity(),
     );
 
@@ -390,7 +418,8 @@ export class Game {
   }
 
   private handleVehicleWreck(w: WreckEvent): void {
-    const massScale = w.classId === 'truck' || w.classId === 'bus' ? 1.45 : w.classId === 'suv' || w.classId === 'pickup' ? 1.15 : 0.95;
+    const massScale =
+      w.classId === 'truck' || w.classId === 'bus' ? 1.45 : w.classId === 'suv' || w.classId === 'pickup' ? 1.15 : 0.95;
     this.vfx.emitCanyonExplosion(w.x, w.y, w.z, massScale);
 
     if (this.phase !== 'playing') return;
@@ -399,26 +428,22 @@ export class Game {
     this.maxCombo = Math.max(this.maxCombo, this.combo);
     this.comboTimer = COMBO_WINDOW_SEC;
 
-    // Bonus Whip-Snap recharge on every takedown to reward aggressive chaining!
-    this.whipCharge = Math.min(1, this.whipCharge + 0.3);
-
-    const styleBonus = (w.wasWhipped ? 120 : 0) + (w.wasPackShove ? 150 : 0);
+    const styleBonus = (w.wasCubeHit ? 180 : 0) + (w.wasAirborne ? 150 : 0) + (w.wasPackShove ? 120 : 0);
     const awarded = (w.scoreValue + styleBonus) * this.combo;
     this.score += awarded;
 
-    // Project explosion to screen UV for targeted optical shockwave ripple
     this.projScratch.set(w.x, w.y, w.z).project(this.camera);
     const sx = (this.projScratch.x + 1) * 0.5;
     const sy = (this.projScratch.y + 1) * 0.5;
 
     const isFinalCar = w.remainingAfter <= 0;
-    this.feel.addTrauma(isFinalCar ? 0.78 : 0.45);
-    this.feel.hitstop(isFinalCar ? 240 : 65, isFinalCar ? 0.16 : 0.25);
-    this.feel.punchFov(isFinalCar ? 8 : 4.2);
+    this.feel.addTrauma(isFinalCar ? 0.78 : 0.44);
+    this.feel.hitstop(isFinalCar ? 240 : 60, isFinalCar ? 0.16 : 0.25);
+    this.feel.punchFov(isFinalCar ? 8 : 4.0);
     this.impactPass.triggerImpact(sx, sy, isFinalCar ? 1.25 : 0.85, 0xff6b26);
     this.audio.playExplosion(this.combo);
 
-    const tag = w.wasPackShove ? 'PACK SHOVE' : w.wasWhipped ? 'WHIPLASH' : 'CLIFF DROP';
+    const tag = w.wasCubeHit ? 'CUBE FLIP' : w.wasAirborne ? 'AIR LAUNCH' : w.wasPackShove ? 'PACK SHOVE' : 'CLIFF DROP';
     const comboStr = this.combo >= 2 ? ` · x${this.combo}` : '';
     this.hud.pushKillToast(`<strong>${w.label}</strong> ${tag} +${awarded}${comboStr}`);
 
@@ -428,31 +453,37 @@ export class Game {
   }
 
   private updateCamera(realDt: number): void {
-    this.road.sampleAtZ(-44, this.midSample);
-    this.vehicles.getPackFocusPoint(this.packFocus);
-
-    const bend = this.road.getBendNormalized();
-    const targetCamX = this.midSample.centerX * 0.24 - bend * 2.2;
-    const targetLookX = this.midSample.centerX * 0.62 + this.packFocus.x * 0.2;
-
-    const smooth = Math.min(1, realDt * 4.8);
-    this.camX += (targetCamX - this.camX) * smooth;
-    this.camLookX += (targetLookX - this.camLookX) * smooth;
+    // Signature "You Are The Road" Reverse-Chase Perspective:
+    // Camera rides just ahead of the leading road head (+Z) looking BACKWARDS (-Z)
+    // along the extruded curves & hills as all vehicles chase head-on toward you!
+    const headX = this.road.getHeadX();
+    const headY = this.road.getHeadY();
+    this.road.sampleAtZ(-34, this.backSample);
 
     const isPortrait = this.camera.aspect < 0.85;
-    const camY = isPortrait ? 21.5 : 17.2;
-    const camZ = isPortrait ? 20.5 : 15.8;
+    const camHeight = isPortrait ? 14.8 : 11.8;
+    const camDistZ = isPortrait ? 24.0 : 20.5;
 
-    this.camera.position.set(this.camX, camY, camZ);
-    this.camera.lookAt(this.camLookX, 0.8, -46);
-    // Subtle thrilling camera Dutch roll matching road bend
-    this.camera.rotation.z = -bend * 0.055;
+    const targetCamX = headX * 0.88 + this.backSample.centerX * 0.12;
+    const targetCamY = headY + camHeight;
+    const targetLookX = headX * 0.45 + this.backSample.centerX * 0.55;
+    const targetLookY = headY * 0.35 + this.backSample.y * 0.65 + 1.2;
 
-    // Keep shadow frustum centered on the active pack corridor
-    this.sunLight.target.position.set(this.midSample.centerX * 0.5, 0, -40);
-    this.sunLight.position.set(this.midSample.centerX * 0.5 - 46, 52, -82);
+    const smooth = Math.min(1, realDt * 6.5);
+    this.camX += (targetCamX - this.camX) * smooth;
+    this.camY += (targetCamY - this.camY) * smooth;
+    this.camLookX += (targetLookX - this.camLookX) * smooth;
+    this.camLookY += (targetLookY - this.camLookY) * smooth;
 
-    this.feel.applyCameraFeel(realDt, this.camera, BASE_FOV + Math.min(5, this.road.getWhipEnergy() * 3.5));
+    this.camera.position.set(this.camX, this.camY, camDistZ);
+    this.camera.lookAt(this.camLookX, this.camLookY, -36);
+    this.camera.rotation.z = this.road.getHeadBank() * 0.24;
+
+    // Keep shadow map frustum locked onto the oncoming pack corridor
+    this.sunLight.target.position.set(this.camLookX, this.camLookY, -32);
+    this.sunLight.position.set(this.camLookX - 46, this.camLookY + 54, 18);
+
+    this.feel.applyCameraFeel(realDt, this.camera, BASE_FOV + Math.min(4.5, this.road.getCurveIntensity() * 2.6));
   }
 
   private renderFrame(realDt: number): void {
@@ -460,7 +491,10 @@ export class Game {
     if (resize.resized) {
       this.composer.setPixelRatio(resize.dpr);
       this.composer.setSize(resize.width, resize.height);
-      this.bloomPass.setSize(Math.max(1, Math.floor(resize.width * 0.5)), Math.max(1, Math.floor(resize.height * 0.5)));
+      this.bloomPass.setSize(
+        Math.max(1, Math.floor(resize.width * 0.5)),
+        Math.max(1, Math.floor(resize.height * 0.5)),
+      );
       this.impactPass.setAspect(resize.width / Math.max(1, resize.height));
     }
 
@@ -481,8 +515,10 @@ export class Game {
       score: this.score,
       combo: this.combo,
       elapsedSec: this.elapsedSec,
-      bendNorm: this.road.getBendNormalized(),
-      whipCharge: this.whipCharge,
+      roadSpeed: this.road.getRoadSpeed(),
+      steerX: this.road.getSteerX(),
+      steerY: this.road.getSteerY(),
+      cubeCharge: this.cubeCharge,
       pips: this.vehicles.getStatusPips(),
     });
   }
@@ -501,10 +537,10 @@ export class Game {
       activeCars: counts.active,
       fallingCars: counts.falling,
       wreckedCars: counts.wrecked,
-      roadBend: Number(this.road.getBendNormalized().toFixed(3)),
-      roadWhipEnergy: Number(this.road.getWhipEnergy().toFixed(3)),
+      roadBend: Number(this.road.getSteerX().toFixed(3)),
+      roadWhipEnergy: Number(this.road.getCurveIntensity().toFixed(3)),
       roadSpeed: Number(this.road.getRoadSpeed().toFixed(1)),
-      whipCharge: Number(this.whipCharge.toFixed(2)),
+      whipCharge: Number(this.cubeCharge.toFixed(2)),
       fps: Math.round(this.fpsSmooth),
       drawCalls: this.renderer.info.render.calls,
       triangles: this.renderer.info.render.triangles,
@@ -522,24 +558,30 @@ export class Game {
         if (state === 'title') {
           this.returnToTitle();
         } else if (state === 'playing') {
-          this.startNewRun(16);
-          for (let i = 0; i < 30; i += 1) this.fixedUpdate(FIXED_DT);
-        } else if (state === 'whip') {
-          this.startNewRun(16);
-          for (let i = 0; i < 20; i += 1) {
-            this.road.update(FIXED_DT, this.simTime + i * FIXED_DT, 0.95, 0.8);
+          this.startNewRun(12);
+          for (let i = 0; i < 36; i += 1) {
+            this.road.update(FIXED_DT, Math.sin(i * 0.08) * 0.55, Math.sin(i * 0.1) * 0.45, false);
+            this.fixedUpdate(FIXED_DT);
           }
-          this.road.triggerWhipSnap(-1);
-          this.feel.addTrauma(0.35);
-          this.impactPass.triggerImpact(0.5, 0.54, 0.9, 0xffaa44);
-          this.vfx.emitCanyonExplosion(-14, -10, -44, 1.35);
-          for (let i = 0; i < 12; i += 1) this.fixedUpdate(FIXED_DT);
+        } else if (state === 'whip') {
+          // Showcase state: sculpted uphill-to-downhill curve + glowing green cubes + mid-air flipping car!
+          this.startNewRun(12);
+          for (let i = 0; i < 50; i += 1) {
+            const sx = i < 25 ? 0.55 : -0.65;
+            const sy = i < 22 ? 0.72 : -0.78;
+            this.road.update(FIXED_DT, sx, sy, false);
+          }
+          this.hazardCubes.spawnOnRoad(this.road, -0.35);
+          this.hazardCubes.spawnOnRoad(this.road, 0.2);
+          this.vehicles.triggerShowcaseFlip(this.road);
+          this.vfx.emitCubeShatter(this.road.getHeadX() - 2, this.road.getHeadY() + 1, -22);
+          for (let i = 0; i < 10; i += 1) this.fixedUpdate(FIXED_DT);
         } else if (state === 'gameover') {
-          this.startNewRun(16);
+          this.startNewRun(12);
           const wrecks = this.vehicles.forceWreckAll();
           this.score = wrecks.reduce((acc, w) => acc + w.scoreValue, 0) * 2;
           this.maxCombo = 4;
-          this.elapsedSec = 58.4;
+          this.elapsedSec = 54.2;
           this.phase = 'gameover';
           this.hud.showGameOver({
             score: this.score,
@@ -560,8 +602,8 @@ export class Game {
         this.impactPass.setReducedMotion(enabled);
       },
       triggerWhipSnap: () => {
-        this.whipCharge = 1;
-        this.input.queueWhipSnap();
+        this.cubeCharge = 1;
+        this.input.queueDropCube(0);
       },
       stepFrames: (count: number) => {
         this.loop.stepManually(count);
@@ -576,9 +618,9 @@ export class Game {
       bloomStrength: this.bloomPass.strength,
       bloomThreshold: this.bloomPass.threshold,
       exposure: this.renderer.toneMappingExposure,
-      whipSnap: () => {
-        this.whipCharge = 1;
-        this.input.queueWhipSnap();
+      dropCube: () => {
+        this.cubeCharge = 1;
+        this.input.queueDropCube(0);
       },
     };
     gui.add(params, 'bloomStrength', 0, 1.2, 0.02).onChange((v: number) => {
@@ -590,7 +632,7 @@ export class Game {
     gui.add(params, 'exposure', 0.6, 1.6, 0.02).onChange((v: number) => {
       this.renderer.toneMappingExposure = v;
     });
-    gui.add(params, 'whipSnap').name('Trigger Whip-Snap');
+    gui.add(params, 'dropCube').name('Drop Green Flip Cube');
   }
 
   dispose(): void {
@@ -599,6 +641,7 @@ export class Game {
     this.audio.dispose();
     this.road.dispose();
     this.canyon.dispose();
+    this.hazardCubes.dispose();
     this.vehicles.dispose();
     this.vfx.dispose();
     this.pmremEnv.dispose();

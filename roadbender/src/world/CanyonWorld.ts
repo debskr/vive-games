@@ -264,19 +264,20 @@ export class CanyonWorld {
     this.update(0, 0, 0);
   }
 
-  update(dt: number, elapsed: number, roadSpeed: number): void {
+  update(dt: number, elapsed: number, roadSpeed: number, focusX = 0): void {
     this.skyMaterial.uniforms.uTime.value = elapsed;
     this.seaMaterial.uniforms.uTime.value = elapsed;
-    this.seaMaterial.uniforms.uScroll.value += roadSpeed * dt;
+    // Reverse-chase view: world streams backward into -Z away from the advancing road head!
+    this.seaMaterial.uniforms.uScroll.value -= roadSpeed * dt;
 
     const mesaAdvance = roadSpeed * dt * 0.72;
     for (let i = 0; i < MESA_COUNT; i += 1) {
       const m = this.mesas[i];
-      m.z += mesaAdvance;
-      if (m.z > BACK_Z) {
-        m.z -= SPAN_Z;
+      m.z -= mesaAdvance;
+      if (m.z < FRONT_Z) {
+        m.z += SPAN_Z;
       }
-      this.dummy.position.set(m.x, m.y, m.z);
+      this.dummy.position.set(m.x + focusX * 0.35, m.y, m.z);
       this.dummy.rotation.set(0, m.rotY, 0);
       this.dummy.scale.set(m.sx, m.sy, m.sz);
       this.dummy.updateMatrix();
@@ -286,13 +287,14 @@ export class CanyonWorld {
     this.mesaMesh.instanceMatrix.needsUpdate = true;
     this.capMesh.instanceMatrix.needsUpdate = true;
 
-    // Monumental gorge bridge piers spaced along the outer canyon walls below the skyway
+    // Monumental gorge bridge piers flanking the canyon corridor
     const pillarSpacing = 34;
-    const pillarOffset = (this.seaMaterial.uniforms.uScroll.value * 0.85) % pillarSpacing;
+    const rawOffset = (-this.seaMaterial.uniforms.uScroll.value * 0.85) % pillarSpacing;
+    const pillarOffset = rawOffset < 0 ? rawOffset + pillarSpacing : rawOffset;
     for (let i = 0; i < PILLAR_COUNT; i += 1) {
-      const z = 45 - i * pillarSpacing + pillarOffset;
+      const z = 45 - i * pillarSpacing - pillarOffset;
       const side = i % 2 === 0 ? -1 : 1;
-      this.dummy.position.set(side * 42, -25, z);
+      this.dummy.position.set(focusX * 0.65 + side * 46, -26, z);
       this.dummy.rotation.set(0, 0, side * 0.12);
       this.dummy.scale.set(1.25, 0.72, 1.25);
       this.dummy.updateMatrix();
@@ -302,11 +304,11 @@ export class CanyonWorld {
 
     for (let i = 0; i < CLOUD_COUNT; i += 1) {
       const c = this.clouds[i];
-      c.z += roadSpeed * dt * c.speedMul;
-      if (c.z > BACK_Z) {
-        c.z -= SPAN_Z;
+      c.z -= roadSpeed * dt * c.speedMul;
+      if (c.z < FRONT_Z) {
+        c.z += SPAN_Z;
       }
-      this.dummy.position.set(c.x, c.y + Math.sin(elapsed * 0.4 + i) * 0.4, c.z);
+      this.dummy.position.set(c.x + focusX * 0.3, c.y + Math.sin(elapsed * 0.4 + i) * 0.4, c.z);
       this.dummy.rotation.set(0, i * 0.6, 0);
       this.dummy.scale.set(c.sx, c.sy, c.sz);
       this.dummy.updateMatrix();

@@ -3,13 +3,13 @@ import { VehicleStatusPip } from '../entities/VehicleManager';
 import { GamePhase } from '../vite-env';
 
 export interface HudCallbacks {
-  onStart: (convoySize: 16 | 24) => void;
+  onStart: (convoySize: 12 | 20) => void;
   onResume: () => void;
   onRestart: () => void;
   onReturnTitle: () => void;
   onPauseClick: () => void;
   onMuteClick: () => void;
-  onWhipClick: () => void;
+  onDropCubeClick: () => void;
 }
 
 function formatTime(sec: number): string {
@@ -20,8 +20,8 @@ function formatTime(sec: number): string {
 }
 
 export class Hud {
-  readonly touchSliderEl: HTMLElement | null;
-  readonly touchWhipBtn: HTMLElement | null;
+  readonly touchPadEl: HTMLElement | null;
+  readonly touchCubeBtn: HTMLElement | null;
 
   private readonly hudEl: HTMLElement;
   private readonly titleOverlay: HTMLElement;
@@ -30,14 +30,16 @@ export class Hud {
 
   private readonly convoyCountEl: HTMLElement;
   private readonly convoyPipsEl: HTMLElement;
+  private readonly emotionRosterEl: HTMLElement;
   private readonly scoreEl: HTMLElement;
   private readonly comboEl: HTMLElement;
+  private readonly speedEl: HTMLElement;
   private readonly timerEl: HTMLElement;
   private readonly killFeedEl: HTMLElement;
-  private readonly bendIndicatorEl: HTMLElement;
+  private readonly steerDotEl: HTMLElement;
   private readonly touchKnobEl: HTMLElement | null;
-  private readonly whipHudBtn: HTMLElement;
-  private readonly whipFillEl: HTMLElement;
+  private readonly cubeHudBtn: HTMLElement;
+  private readonly cubeFillEl: HTMLElement;
   private readonly muteBtn: HTMLElement;
 
   private readonly endRankEl: HTMLElement;
@@ -46,8 +48,9 @@ export class Hud {
   private readonly endComboEl: HTMLElement;
   private readonly endBreakdownEl: HTMLElement;
 
-  private selectedConvoySize: 16 | 24 = 16;
+  private selectedConvoySize: 12 | 20 = 12;
   private pipElements: HTMLElement[] = [];
+  private emotionFrameCounter = 0;
 
   constructor(callbacks: HudCallbacks) {
     this.hudEl = document.getElementById('hud')!;
@@ -57,18 +60,20 @@ export class Hud {
 
     this.convoyCountEl = document.getElementById('convoy-count')!;
     this.convoyPipsEl = document.getElementById('convoy-pips')!;
+    this.emotionRosterEl = document.getElementById('emotion-roster')!;
     this.scoreEl = document.getElementById('hud-score')!;
     this.comboEl = document.getElementById('hud-combo')!;
+    this.speedEl = document.getElementById('hud-speed')!;
     this.timerEl = document.getElementById('hud-timer')!;
     this.killFeedEl = document.getElementById('kill-feed')!;
-    this.bendIndicatorEl = document.getElementById('bend-indicator')!;
-    this.whipHudBtn = document.getElementById('whip-hud-button')!;
-    this.whipFillEl = document.getElementById('whip-fill')!;
+    this.steerDotEl = document.getElementById('steer-dot')!;
+    this.cubeHudBtn = document.getElementById('cube-hud-button')!;
+    this.cubeFillEl = document.getElementById('cube-fill')!;
     this.muteBtn = document.getElementById('mute-button')!;
 
-    this.touchSliderEl = document.getElementById('touch-slider');
+    this.touchPadEl = document.getElementById('touch-pad');
     this.touchKnobEl = document.getElementById('touch-knob');
-    this.touchWhipBtn = document.getElementById('touch-whip-btn');
+    this.touchCubeBtn = document.getElementById('touch-cube-btn');
 
     this.endRankEl = document.getElementById('end-rank')!;
     this.endScoreEl = document.getElementById('end-score')!;
@@ -76,15 +81,15 @@ export class Hud {
     this.endComboEl = document.getElementById('end-combo')!;
     this.endBreakdownEl = document.getElementById('end-breakdown')!;
 
-    const mode16 = document.getElementById('mode-16')!;
-    const mode24 = document.getElementById('mode-24')!;
-    const selectMode = (size: 16 | 24) => {
+    const mode12 = document.getElementById('mode-12')!;
+    const mode20 = document.getElementById('mode-20')!;
+    const selectMode = (size: 12 | 20) => {
       this.selectedConvoySize = size;
-      mode16.classList.toggle('active', size === 16);
-      mode24.classList.toggle('active', size === 24);
+      mode12.classList.toggle('active', size === 12);
+      mode20.classList.toggle('active', size === 20);
     };
-    mode16.addEventListener('click', () => selectMode(16));
-    mode24.addEventListener('click', () => selectMode(24));
+    mode12.addEventListener('click', () => selectMode(12));
+    mode20.addEventListener('click', () => selectMode(20));
 
     document.getElementById('start-button')!.addEventListener('click', () => {
       callbacks.onStart(this.selectedConvoySize);
@@ -95,10 +100,10 @@ export class Hud {
     document.getElementById('menu-button')!.addEventListener('click', callbacks.onReturnTitle);
     document.getElementById('pause-button')!.addEventListener('click', callbacks.onPauseClick);
     this.muteBtn.addEventListener('click', callbacks.onMuteClick);
-    this.whipHudBtn.addEventListener('click', callbacks.onWhipClick);
+    this.cubeHudBtn.addEventListener('click', callbacks.onDropCubeClick);
   }
 
-  getSelectedConvoySize(): 16 | 24 {
+  getSelectedConvoySize(): 12 | 20 {
     return this.selectedConvoySize;
   }
 
@@ -121,10 +126,11 @@ export class Hud {
       el.className = `convoy-pip ${p.state}`;
       el.style.background = p.badgeColor;
       el.style.color = p.badgeColor;
-      el.title = p.shortLabel;
+      el.title = p.label;
       this.convoyPipsEl.appendChild(el);
       this.pipElements.push(el);
     }
+    this.renderEmotionRoster(pips);
   }
 
   clearKillFeed(): void {
@@ -150,23 +156,25 @@ export class Hud {
     score: number;
     combo: number;
     elapsedSec: number;
-    bendNorm: number;
-    whipCharge: number;
+    roadSpeed: number;
+    steerX: number;
+    steerY: number;
+    cubeCharge: number;
     pips: VehicleStatusPip[];
   }): void {
     this.convoyCountEl.textContent = `${params.remaining} / ${params.total}`;
     this.scoreEl.textContent = params.score.toLocaleString();
+    this.speedEl.textContent = String(Math.round(params.roadSpeed));
     this.timerEl.textContent = formatTime(params.elapsedSec);
 
     if (params.combo >= 2) {
       this.comboEl.classList.remove('hidden');
-      const tag = params.combo >= 4 ? 'UNSTOPPABLE' : params.combo === 3 ? 'TRIPLE WHIP' : 'DOUBLE WHIP';
+      const tag = params.combo >= 4 ? 'UNSTOPPABLE' : params.combo === 3 ? 'TRIPLE' : 'DOUBLE';
       this.comboEl.textContent = `x${params.combo} ${tag}`;
     } else {
       this.comboEl.classList.add('hidden');
     }
 
-    // Update vehicle roster pip states
     if (this.pipElements.length !== params.pips.length) {
       this.initPips(params.pips);
     } else {
@@ -178,21 +186,40 @@ export class Hud {
       }
     }
 
-    // Update road bend indicator (center 50%, range 12%..88%)
-    const pct = 50 + Math.max(-1, Math.min(1, params.bendNorm)) * 40;
-    this.bendIndicatorEl.style.left = `${pct.toFixed(1)}%`;
-    if (this.touchKnobEl) {
-      this.touchKnobEl.style.left = `${pct.toFixed(1)}%`;
+    // Refresh live emotion stack at ~10 Hz (smooth and zero DOM churn)
+    this.emotionFrameCounter += 1;
+    if (this.emotionFrameCounter >= 6) {
+      this.emotionFrameCounter = 0;
+      this.renderEmotionRoster(params.pips);
     }
 
-    // Update Whip-Snap charge bar
-    const chargeClamped = Math.max(0, Math.min(1, params.whipCharge));
-    this.whipFillEl.style.transform = `scaleX(${chargeClamped.toFixed(3)})`;
-    const isReady = chargeClamped >= 0.99;
-    this.whipHudBtn.classList.toggle('ready', isReady);
-    if (this.touchWhipBtn) {
-      this.touchWhipBtn.classList.toggle('charging', !isReady);
+    // Update 2D Road Steer Reticle & Mobile Touch Knob
+    const pctX = 50 + Math.max(-1, Math.min(1, params.steerX)) * 38;
+    const pctY = 50 - Math.max(-1, Math.min(1, params.steerY)) * 36;
+    this.steerDotEl.style.left = `${pctX.toFixed(1)}%`;
+    this.steerDotEl.style.top = `${pctY.toFixed(1)}%`;
+    if (this.touchKnobEl) {
+      this.touchKnobEl.style.left = `${pctX.toFixed(1)}%`;
+      this.touchKnobEl.style.top = `${pctY.toFixed(1)}%`;
     }
+
+    // Update Green Cube Drop Cooldown Bar
+    const charge = Math.max(0, Math.min(1, params.cubeCharge));
+    this.cubeFillEl.style.transform = `scaleX(${charge.toFixed(3)})`;
+    const isReady = charge >= 0.99;
+    this.cubeHudBtn.classList.toggle('ready', isReady);
+    if (this.touchCubeBtn) {
+      this.touchCubeBtn.classList.toggle('charging', !isReady);
+    }
+  }
+
+  private renderEmotionRoster(pips: VehicleStatusPip[]): void {
+    const active = pips.filter((p) => p.state === 'active' || p.state === 'falling').slice(0, 8);
+    let html = '';
+    for (const p of active) {
+      html += `<div class="emotion-row ${p.emotion}" style="border-left-color:${p.badgeColor}"><span class="emo-class">${p.shortLabel}</span><span class="emo-word" style="color:${p.badgeColor}">${p.emotion}</span></div>`;
+    }
+    this.emotionRosterEl.innerHTML = html;
   }
 
   showGameOver(params: {
@@ -203,11 +230,11 @@ export class Hud {
     breakdown: Record<VehicleClassId, number>;
   }): void {
     const scorePerCar = params.score / Math.max(1, params.totalConvoy);
-    const speedBonus = params.elapsedSec < params.totalConvoy * 4.5;
+    const speedBonus = params.elapsedSec < params.totalConvoy * 5.0;
     let rank = 'B';
-    if (scorePerCar >= 720 || (scorePerCar >= 560 && speedBonus)) rank = 'S';
-    else if (scorePerCar >= 500 || params.maxCombo >= 3) rank = 'A';
-    else if (scorePerCar < 360) rank = 'C';
+    if (scorePerCar >= 700 || (scorePerCar >= 540 && speedBonus)) rank = 'S';
+    else if (scorePerCar >= 480 || params.maxCombo >= 3) rank = 'A';
+    else if (scorePerCar < 350) rank = 'C';
 
     this.endRankEl.textContent = rank;
     this.endScoreEl.textContent = params.score.toLocaleString();

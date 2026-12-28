@@ -7,36 +7,45 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <meta name="theme-color" content="#141824" />
-    <title>ROADBENDER — Skyway Whiplash</title>
+    <title>ROADBENDER — You Are The Highway</title>
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M10 3 L22 3 L28 29 L4 29 Z' fill='%23232938' stroke='%23ff9c38' stroke-width='2'/%3E%3Cpath d='M16 6 L16 26' stroke='%23ffd35a' stroke-width='2.5' stroke-dasharray='4 3'/%3E%3C/svg%3E"
     />
   </head>
   <body>
-    <canvas id="game-canvas" aria-label="Roadbender 3D Skyway"></canvas>
+    <canvas id="game-canvas" aria-label="Roadbender 3D Highway"></canvas>
 
     <!-- Active Gameplay HUD -->
     <div id="hud" class="hud hidden" aria-live="polite">
       <div class="hud-top">
-        <!-- Top Left: Convoy Counter & Score -->
-        <div class="cluster convoy-cluster">
-          <div class="convoy-header">
-            <span class="cluster-eyebrow">CONVOY REMAINING</span>
-            <span id="convoy-count" class="convoy-count">16 / 16</span>
+        <!-- Top Left: Convoy Counter, Score & Live Driver Emotions Roster -->
+        <div class="left-column">
+          <div class="cluster convoy-cluster">
+            <div class="convoy-header">
+              <span class="cluster-eyebrow">CONVOY REMAINING</span>
+              <span id="convoy-count" class="convoy-count">12 / 12</span>
+            </div>
+            <div id="convoy-pips" class="convoy-pips" aria-label="Convoy status pips"></div>
+            <div class="score-row">
+              <span id="hud-score" class="score-value">0</span>
+              <span id="hud-combo" class="combo-badge hidden">x2 COMBO</span>
+            </div>
           </div>
-          <div id="convoy-pips" class="convoy-pips" aria-label="Convoy vehicle roster"></div>
-          <div class="score-row">
-            <span id="hud-score" class="score-value">0</span>
-            <span id="hud-combo" class="combo-badge hidden">x2 WHIPLASH</span>
-          </div>
+
+          <!-- Iconic You Are The Road Live Driver Emotion Stack -->
+          <div id="emotion-roster" class="emotion-roster" aria-label="Live driver emotions"></div>
         </div>
 
         <!-- Top Center: Live Kill Feed / Takedown Callouts -->
         <div id="kill-feed" class="kill-feed"></div>
 
-        <!-- Top Right: Timer & Quick Controls -->
+        <!-- Top Right: Speed Readout, Timer & Quick Controls -->
         <div class="cluster controls-cluster">
+          <div class="speed-block">
+            <span class="cluster-eyebrow">SPEED</span>
+            <span id="hud-speed" class="speed-value">44</span>
+          </div>
           <div class="timer-block">
             <span class="cluster-eyebrow">TIME</span>
             <span id="hud-timer" class="timer-value">00:00.0</span>
@@ -52,67 +61,70 @@
         </div>
       </div>
 
-      <!-- Bottom Telemetry Bar: Road Bend Gauge + Whip-Snap Meter -->
+      <!-- Bottom Telemetry Bar: 2D Road Steer Reticle + Drop Hazard Cube -->
       <div class="hud-bottom">
-        <div class="bend-telemetry">
-          <div class="bend-bar-wrap">
-            <span class="bend-dir-label">L</span>
-            <div class="bend-track">
-              <div class="bend-center-tick"></div>
-              <div id="bend-indicator" class="bend-indicator"></div>
-            </div>
-            <span class="bend-dir-label">R</span>
+        <div class="steer-telemetry">
+          <div class="steer-crosshair" aria-hidden="true">
+            <span class="cross-label top">HILL</span>
+            <span class="cross-label bot">DROP</span>
+            <span class="cross-label left">L</span>
+            <span class="cross-label right">R</span>
+            <div class="cross-h"></div>
+            <div class="cross-v"></div>
+            <div id="steer-dot" class="steer-dot"></div>
           </div>
-          <div class="whip-row">
-            <button id="whip-hud-button" class="whip-meter-btn" type="button">
-              <span class="whip-label">WHIP-SNAP</span>
-              <span class="whip-bar-bg"><span id="whip-fill" class="whip-fill"></span></span>
-              <span id="whip-key-hint" class="whip-key">SPACE</span>
+          <div class="action-pills">
+            <button id="cube-hud-button" class="cube-meter-btn ready" type="button">
+              <span class="cube-swatch"></span>
+              <span class="cube-label">DROP CUBE</span>
+              <span class="cube-bar-bg"><span id="cube-fill" class="cube-fill"></span></span>
+              <span class="whip-key">CLICK / SPACE</span>
             </button>
+            <div class="pace-hint">HOLD <kbd>SHIFT</kbd> / <kbd>R-CLICK</kbd> TO LET PACK CATCH UP</div>
           </div>
         </div>
 
-        <!-- Touch-only Ergonomic Road Drag Bar -->
+        <!-- Mobile / Coarse Pointer 2D Touch Pad + Cube Drop -->
         <div id="touch-controls" class="touch-controls">
-          <div id="touch-slider" class="touch-slider" role="slider" aria-label="Drag to bend road">
-            <span class="touch-arrows">&larr; DRAG TO BEND ROAD &rarr;</span>
+          <div id="touch-pad" class="touch-pad" role="application" aria-label="Drag left/right for curves, up/down for hills">
+            <span class="touch-arrows">CURVES &amp; HILLS</span>
             <div id="touch-knob" class="touch-knob"></div>
           </div>
-          <button id="touch-whip-btn" class="touch-whip-btn" type="button">
-            WHIP<br /><span>SNAP</span>
+          <button id="touch-cube-btn" class="touch-cube-btn" type="button">
+            DROP<br /><span>CUBE</span>
           </button>
         </div>
       </div>
     </div>
 
-    <!-- Title Overlay (Rendered over live animated 3D canyon skyway) -->
+    <!-- Title Overlay (Rendered over live head-on oncoming pack) -->
     <div id="title-overlay" class="overlay">
       <div class="title-card">
-        <div class="brand-eyebrow">YOU ARE THE HIGHWAY</div>
+        <div class="brand-eyebrow">YOU ARE THE ROAD</div>
         <h1 class="game-title">ROAD<span>BENDER</span></h1>
         <p class="game-tagline">
-          Bend and whip the canyon skyway beneath a furious pack of drifting racers, muscle coupes, SUVs, pickups, express buses, and heavy semis. Break their traction, trigger pileups, and fling every vehicle into the gorge.
+          Steer the living highway ahead of an oncoming pack of racing cars, muscle coupes, SUVs, pickups, express buses, and heavy semis. Carve brutal hairpins, sculpt hill crests and sudden plunges to launch them airborne, and drop neon hazard cubes to flip them into the gorge.
         </p>
 
         <div class="mode-selector" role="group" aria-label="Convoy Size">
-          <button id="mode-16" class="mode-btn active" type="button" data-size="16">
+          <button id="mode-12" class="mode-btn active" type="button" data-size="12">
             <strong>STANDARD CONVOY</strong>
-            <span>16 Vehicles · All 6 Classes</span>
+            <span>12 Vehicles · All 6 Classes</span>
           </button>
-          <button id="mode-24" class="mode-btn" type="button" data-size="24">
+          <button id="mode-20" class="mode-btn" type="button" data-size="20">
             <strong>MEGA CONVOY</strong>
-            <span>24 Vehicles · Chaos Endurance</span>
+            <span>20 Vehicles · Total Chaos</span>
           </button>
         </div>
 
         <button id="start-button" class="primary-cta" type="button">
-          BEND THE ROAD
+          BE THE ROAD
         </button>
 
         <div class="controls-legend">
-          <div class="legend-item"><kbd>A / D</kbd> or <kbd>Mouse</kbd><span>Curve &amp; Whip Road</span></div>
-          <div class="legend-item"><kbd>SPACE</kbd> / <kbd>Click</kbd><span>Whip-Snap Shockwave</span></div>
-          <div class="legend-item"><kbd>W / S</kbd><span>Boost / Coil G-Force</span></div>
+          <div class="legend-item"><kbd>Mouse</kbd> / <kbd>WASD</kbd><span>Curves (L/R) &amp; Hills (Up/Down)</span></div>
+          <div class="legend-item"><kbd>Click</kbd> / <kbd>SPACE</kbd><span>Drop Green Flip Cube</span></div>
+          <div class="legend-item"><kbd>SHIFT</kbd> / <kbd>R-Click</kbd><span>Slow Road (Pack Catch-Up)</span></div>
         </div>
       </div>
     </div>
@@ -120,7 +132,7 @@
     <!-- Pause Overlay -->
     <div id="pause-overlay" class="overlay hidden">
       <div class="modal-card">
-        <div class="brand-eyebrow">SKYWAY SUSPENDED</div>
+        <div class="brand-eyebrow">HIGHWAY PAUSED</div>
         <h2 class="modal-title">PAUSED</h2>
         <div class="modal-actions">
           <button id="resume-button" class="primary-cta" type="button">RESUME</button>

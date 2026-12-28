@@ -4,76 +4,69 @@ import { createAsphaltTextures, RoadTextureSuite } from '../utils/textures';
 export interface RoadSample {
   centerX: number;
   y: number;
+  /** dx/dz as z increases toward the road head (+Z) */
   tangentX: number;
+  /** dy/dz as z increases toward the road head (+Z) */
+  slopeY: number;
+  /** d2x/dz2 lateral curvature along the road */
   curvature: number;
-  velX: number;
-  accelX: number;
+  /** d2y/dz2 vertical crest curvature (negative = convex jump crest!) */
+  crestCurvature: number;
   bankAngle: number;
-  crestBoost: number;
   halfWidth: number;
+  vergeHalfWidth: number;
 }
 
-interface WhipPulse {
-  active: boolean;
-  z: number;
-  direction: number;
-  amplitude: number;
-  age: number;
-}
-
-const SLICE_COUNT = 104;
-const Z_START = 28;
-const Z_END = -210;
+const SLICE_COUNT = 124;
+const SLICE_DZ = 2.0;
+const Z_HEAD = 10;
 const ROAD_HALF_WIDTH = 7.4;
-const DECK_THICKNESS = 1.15;
+const VERGE_EXTRA = 1.65;
+const CLIFF_DROP = 6.5;
 const ARCH_COUNT = 14;
 const ARCH_SPACING = 18;
 
+/**
+ * True 3D Extruded Highway (inspired by "You Are The Road"):
+ * The player steers the LEADING HEAD at z = +Z_HEAD left/right (curves) and
+ * up/down (hills, climbs, steep plunge drops). Every curve and hill you sculpt
+ * extrudes smoothly backward down the road (-Z) with zero numerical diffusion,
+ * while the oncoming pack of vehicles chases forward (+Z) directly toward you!
+ */
 export class BendingRoad {
   readonly group = new THREE.Group();
   readonly halfWidth = ROAD_HALF_WIDTH;
-  readonly zStart = Z_START;
-  readonly zEnd = Z_END;
+  readonly vergeHalfWidth = ROAD_HALF_WIDTH + VERGE_EXTRA;
+  readonly zHead = Z_HEAD;
+  readonly zTail = Z_HEAD - (SLICE_COUNT - 1) * SLICE_DZ;
 
-  private readonly sliceZ = new Float32Array(SLICE_COUNT);
-  private readonly centerX = new Float32Array(SLICE_COUNT);
-  private readonly prevCenterX = new Float32Array(SLICE_COUNT);
-  private readonly velX = new Float32Array(SLICE_COUNT);
-  private readonly prevVelX = new Float32Array(SLICE_COUNT);
-  private readonly accelX = new Float32Array(SLICE_COUNT);
-  private readonly elevY = new Float32Array(SLICE_COUNT);
-  private readonly crestBoost = new Float32Array(SLICE_COUNT);
-  private readonly bankAngle = new Float32Array(SLICE_COUNT);
-  private readonly curvature = new Float32Array(SLICE_COUNT);
-  private readonly waveLine = new Float32Array(SLICE_COUNT);
+  // Exact extruded spline history (index 0 = head, index SLICE_COUNT-1 = far tail)
+  private readonly nodeX = new Float32Array(SLICE_COUNT);
+  private readonly nodeY = new Float32Array(SLICE_COUNT);
+  private readonly nodeBank = new Float32Array(SLICE_COUNT);
 
-  // Player bend spring state
-  private bendPos = 0;
-  private bendVel = 0;
-  private prevBendInput = 0;
-  private whipEnergy = 0;
-  private roadSpeed = 52;
+  // Leading road head kinematic state
+  private headX = 0;
+  private headY = 2;
+  private headVx = 0;
+  private headVy = 0;
+  private headBank = 0;
+  private subOffset = 0;
+
+  private roadSpeed = 42;
   private scrollDistance = 0;
+  private steerNormX = 0;
+  private steerNormY = 0;
+  private curveIntensity = 0;
 
-  // Active whip-snap pulses traveling forward down the road
-  private readonly pulses: WhipPulse[] = Array.from({ length: 4 }, () => ({
-    active: false,
-    z: 0,
-    direction: 1,
-    amplitude: 0,
-    age: 0,
-  }));
-
-  // 3D Meshes & Buffers
+  // 3D Meshes & Dynamic Buffers
   private readonly textures: RoadTextureSuite;
   private readonly deckGeo: THREE.BufferGeometry;
   private readonly deckPosAttr: THREE.BufferAttribute;
   private readonly deckNormAttr: THREE.BufferAttribute;
-  private readonly deckMesh: THREE.Mesh;
 
-  private readonly hullGeo: THREE.BufferGeometry;
-  private readonly hullPosAttr: THREE.BufferAttribute;
-  private readonly hullMesh: THREE.Mesh;
+  private readonly terrainGeo: THREE.BufferGeometry;
+  private readonly terrainPosAttr: THREE.BufferAttribute;
 
   private readonly railLeftGeo: THREE.BufferGeometry;
   private readonly railRightGeo: THREE.BufferGeometry;
@@ -82,28 +75,20 @@ export class BendingRoad {
   private readonly railLeftColor: THREE.BufferAttribute;
   private readonly railRightColor: THREE.BufferAttribute;
 
-  private readonly pulseMesh: THREE.Mesh;
-  private readonly pulseMaterial: THREE.ShaderMaterial;
-
-  // Instanced passing speed beacons / viaduct pylons
+  // Instanced roadside distance beacons moving smoothly along the extruded ribbon
   private readonly beaconMesh: THREE.InstancedMesh;
   private readonly beaconGlowMesh: THREE.InstancedMesh;
   private readonly dummy = new THREE.Object3D();
 
   constructor() {
-    this.group.name = 'BendingRoadGroup';
-
-    for (let i = 0; i < SLICE_COUNT; i += 1) {
-      const t = i / (SLICE_COUNT - 1);
-      this.sliceZ[i] = Z_START + (Z_END - Z_START) * t;
-    }
+    this.group.name = 'ExtrudedRoadGroup';
 
     this.textures = createAsphaltTextures();
-    this.textures.map.repeat.set(1, 13.5);
-    this.textures.roughnessMap.repeat.set(1, 13.5);
-    this.textures.bumpMap.repeat.set(1, 13.5);
+    this.textures.map.repeat.set(1, 14.5);
+    this.textures.roughnessMap.repeat.set(1, 14.5);
+    this.textures.bumpMap.repeat.set(1, 14.5);
 
-    // 1. Top Asphalt Deck Ribbon (2 vertices per slice: left & right edge)
+    // 1. Top Asphalt Deck Ribbon (2 vertices per slice: left & right curb edge)
     const deckVerts = new Float32Array(SLICE_COUNT * 2 * 3);
     const deckNorms = new Float32Array(SLICE_COUNT * 2 * 3);
     const deckUvs = new Float32Array(SLICE_COUNT * 2 * 2);
@@ -143,45 +128,65 @@ export class BendingRoad {
       roughness: 0.72,
       metalness: 0.08,
     });
-    this.deckMesh = new THREE.Mesh(this.deckGeo, deckMat);
-    this.deckMesh.receiveShadow = true;
-    this.deckMesh.castShadow = false;
-    this.deckMesh.frustumCulled = false;
-    this.group.add(this.deckMesh);
+    const deckMesh = new THREE.Mesh(this.deckGeo, deckMat);
+    deckMesh.receiveShadow = true;
+    deckMesh.frustumCulled = false;
+    this.group.add(deckMesh);
 
-    // 2. Sculpted Concrete & Steel Underside Hull (4 cross-section points per slice)
-    // Left top edge -> Left tapered underside -> Right tapered underside -> Right top edge
-    const hullVerts = new Float32Array(SLICE_COUNT * 4 * 3);
-    const hullIndices: number[] = [];
-    for (let i = 0; i < SLICE_COUNT - 1; i += 1) {
-      const r0 = i * 4;
-      const r1 = (i + 1) * 4;
-      // Left outer fascia (0 -> 1)
-      hullIndices.push(r0 + 0, r1 + 0, r0 + 1, r0 + 1, r1 + 0, r1 + 1);
-      // Bottom girder belly (1 -> 2)
-      hullIndices.push(r0 + 1, r1 + 1, r0 + 2, r0 + 2, r1 + 1, r1 + 2);
-      // Right outer fascia (2 -> 3)
-      hullIndices.push(r0 + 2, r1 + 2, r0 + 3, r0 + 3, r1 + 2, r1 + 3);
+    // 2. Sculpted Elevated Verge & Cliff Sidewall Ribbon (6 cross-section pts per slice!)
+    //    0: Left cliff bottom, 1: Left outer shoulder lip, 2: Left curb edge
+    //    3: Right curb edge,   4: Right outer shoulder lip, 5: Right cliff bottom
+    const terrainVerts = new Float32Array(SLICE_COUNT * 6 * 3);
+    const terrainColors = new Float32Array(SLICE_COUNT * 6 * 3);
+    const terrainIndices: number[] = [];
+
+    const cliffCol = new THREE.Color(0x5d3b2c);
+    const vergeCol = new THREE.Color(0x526e3c);
+    const curbTrimCol = new THREE.Color(0x3a4733);
+
+    for (let i = 0; i < SLICE_COUNT; i += 1) {
+      const cBase = i * 18;
+      const cols = [cliffCol, vergeCol, curbTrimCol, curbTrimCol, vergeCol, cliffCol];
+      for (let k = 0; k < 6; k += 1) {
+        terrainColors[cBase + k * 3 + 0] = cols[k].r;
+        terrainColors[cBase + k * 3 + 1] = cols[k].g;
+        terrainColors[cBase + k * 3 + 2] = cols[k].b;
+      }
+
+      if (i < SLICE_COUNT - 1) {
+        const r0 = i * 6;
+        const r1 = (i + 1) * 6;
+        // Left cliff wall (0->1) & left grassy verge (1->2)
+        terrainIndices.push(r0 + 0, r0 + 1, r1 + 0, r0 + 1, r1 + 1, r1 + 0);
+        terrainIndices.push(r0 + 1, r0 + 2, r1 + 1, r0 + 2, r1 + 2, r1 + 1);
+        // Right grassy verge (3->4) & right cliff wall (4->5)
+        terrainIndices.push(r0 + 3, r0 + 4, r1 + 3, r0 + 4, r1 + 4, r1 + 3);
+        terrainIndices.push(r0 + 4, r0 + 5, r1 + 4, r0 + 5, r1 + 5, r1 + 4);
+        // Underside belly closing bottom (5->0)
+        terrainIndices.push(r0 + 5, r0 + 0, r1 + 5, r0 + 0, r1 + 0, r1 + 5);
+      }
     }
 
-    this.hullGeo = new THREE.BufferGeometry();
-    this.hullPosAttr = new THREE.BufferAttribute(hullVerts, 3);
-    this.hullPosAttr.setUsage(THREE.DynamicDrawUsage);
-    this.hullGeo.setAttribute('position', this.hullPosAttr);
-    this.hullGeo.setIndex(hullIndices);
+    this.terrainGeo = new THREE.BufferGeometry();
+    this.terrainPosAttr = new THREE.BufferAttribute(terrainVerts, 3);
+    this.terrainPosAttr.setUsage(THREE.DynamicDrawUsage);
+    this.terrainGeo.setAttribute('position', this.terrainPosAttr);
+    this.terrainGeo.setAttribute('color', new THREE.BufferAttribute(terrainColors, 3));
+    this.terrainGeo.setIndex(terrainIndices);
 
-    const hullMat = new THREE.MeshStandardMaterial({
-      color: 0x3b414c,
-      roughness: 0.62,
-      metalness: 0.34,
+    const terrainMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.88,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
     });
-    this.hullMesh = new THREE.Mesh(this.hullGeo, hullMat);
-    this.hullMesh.castShadow = true;
-    this.hullMesh.receiveShadow = true;
-    this.hullMesh.frustumCulled = false;
-    this.group.add(this.hullMesh);
+    const terrainMesh = new THREE.Mesh(this.terrainGeo, terrainMat);
+    terrainMesh.castShadow = true;
+    terrainMesh.receiveShadow = true;
+    terrainMesh.frustumCulled = false;
+    this.group.add(terrainMesh);
 
-    // 3. Glowing Edge Tension Energy Rails (left & right ribbons with vertex colors)
+    // 3. Luminous Edge Warning Trim Strips along outer cliff lip
     const makeRail = () => {
       const verts = new Float32Array(SLICE_COUNT * 2 * 3);
       const colors = new Float32Array(SLICE_COUNT * 2 * 3);
@@ -224,65 +229,22 @@ export class BendingRoad {
     rightRailMesh.frustumCulled = false;
     this.group.add(leftRailMesh, rightRailMesh);
 
-    // 4. Whip-Snap Traveling Energy Wave Overlay
-    this.pulseMaterial = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      uniforms: {
-        uWaveZ: { value: 999 },
-        uIntensity: { value: 0 },
-        uTime: { value: 0 },
-      },
-      vertexShader: /* glsl */ `
-        varying vec2 vUv;
-        varying float vWorldZ;
-        void main() {
-          vUv = uv;
-          vec4 wp = modelMatrix * vec4(position, 1.0);
-          vWorldZ = wp.z;
-          gl_Position = projectionMatrix * viewMatrix * wp;
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform float uWaveZ;
-        uniform float uIntensity;
-        uniform float uTime;
-        varying vec2 vUv;
-        varying float vWorldZ;
-        void main() {
-          float dist = abs(vWorldZ - uWaveZ);
-          float band = exp(-dist * dist * 0.014);
-          float edgeMask = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
-          float chevron = 0.65 + 0.35 * sin((vWorldZ * 0.45 + abs(vUv.x - 0.5) * 9.0) + uTime * 14.0);
-          float alpha = band * uIntensity * (0.45 + 0.55 * chevron) * (0.4 + 0.6 * edgeMask);
-          if (alpha < 0.01) discard;
-          vec3 col = mix(vec3(1.5, 0.52, 0.12), vec3(2.4, 1.85, 0.72), band);
-          gl_FragColor = vec4(col, alpha * 0.82);
-        }
-      `,
-    });
-    this.pulseMesh = new THREE.Mesh(this.deckGeo, this.pulseMaterial);
-    this.pulseMesh.position.y = 0.05;
-    this.pulseMesh.frustumCulled = false;
-    this.group.add(this.pulseMesh);
-
-    // 5. Passing Roadside Speed Pylons / Light Markers (2 per arch = ARCH_COUNT * 2)
-    const pylonGeo = new THREE.BoxGeometry(0.38, 2.35, 0.55);
-    pylonGeo.translate(0, 1.15, 0);
+    // 4. Roadside Chevron Guide Posts attached along the extruded cliff edges
+    const pylonGeo = new THREE.BoxGeometry(0.28, 1.55, 0.36);
+    pylonGeo.translate(0, 0.72, 0);
     const pylonMat = new THREE.MeshStandardMaterial({
-      color: 0x2a313e,
-      roughness: 0.45,
-      metalness: 0.65,
+      color: 0x262d38,
+      roughness: 0.48,
+      metalness: 0.58,
     });
     this.beaconMesh = new THREE.InstancedMesh(pylonGeo, pylonMat, ARCH_COUNT * 2);
     this.beaconMesh.castShadow = true;
     this.beaconMesh.frustumCulled = false;
 
-    const lampGeo = new THREE.BoxGeometry(0.18, 0.88, 0.24);
-    lampGeo.translate(0, 1.78, 0);
+    const lampGeo = new THREE.BoxGeometry(0.16, 0.46, 0.22);
+    lampGeo.translate(0, 1.24, 0);
     const lampMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(1.85, 1.12, 0.42),
+      color: new THREE.Color(1.75, 1.05, 0.36),
       toneMapped: false,
     });
     this.beaconGlowMesh = new THREE.InstancedMesh(lampGeo, lampMat, ARCH_COUNT * 2);
@@ -290,62 +252,54 @@ export class BendingRoad {
 
     this.group.add(this.beaconMesh, this.beaconGlowMesh);
 
-    this.rebuildGeometry();
+    this.reset();
   }
 
   reset(): void {
-    this.bendPos = 0;
-    this.bendVel = 0;
-    this.prevBendInput = 0;
-    this.whipEnergy = 0;
-    this.roadSpeed = 52;
+    this.headX = 0;
+    this.headY = 2.0;
+    this.headVx = 0;
+    this.headVy = 0;
+    this.headBank = 0;
+    this.subOffset = 0;
+    this.roadSpeed = 42;
     this.scrollDistance = 0;
-    this.centerX.fill(0);
-    this.prevCenterX.fill(0);
-    this.velX.fill(0);
-    this.prevVelX.fill(0);
-    this.accelX.fill(0);
-    this.elevY.fill(0);
-    this.crestBoost.fill(0);
-    this.bankAngle.fill(0);
-    this.curvature.fill(0);
-    this.waveLine.fill(0);
-    for (const p of this.pulses) {
-      p.active = false;
-      p.age = 0;
+    this.steerNormX = 0;
+    this.steerNormY = 0;
+    this.curveIntensity = 0;
+
+    // Initialize a gentle scenic straight highway leading toward the head
+    for (let i = 0; i < SLICE_COUNT; i += 1) {
+      this.nodeX[i] = 0;
+      this.nodeY[i] = 2.0;
+      this.nodeBank[i] = 0;
     }
-    this.pulseMaterial.uniforms.uIntensity.value = 0;
     this.rebuildGeometry();
+    this.updateBeacons();
   }
 
-  triggerWhipSnap(preferredDirection: number): void {
-    const dir =
-      Math.abs(preferredDirection) > 0.15
-        ? Math.sign(preferredDirection)
-        : Math.abs(this.bendVel) > 0.25
-          ? Math.sign(this.bendVel)
-          : this.bendPos >= 0
-            ? -1
-            : 1;
-
-    // Kick the primary bend velocity in the snap direction for immediate visceral snap!
-    this.bendVel += dir * 6.4;
-    this.whipEnergy = Math.min(1.5, this.whipEnergy + 1.15);
-
-    const slot = this.pulses.find((p) => !p.active) ?? this.pulses[0];
-    slot.active = true;
-    slot.z = 8;
-    slot.direction = dir;
-    slot.amplitude = 7.8;
-    slot.age = 0;
+  getHeadX(): number {
+    return this.headX;
   }
 
-  getBendNormalized(): number {
-    return Math.max(-1, Math.min(1, this.bendPos));
+  getHeadY(): number {
+    return this.headY;
   }
 
-  getWhipEnergy(): number {
-    return this.whipEnergy;
+  getHeadBank(): number {
+    return this.headBank;
+  }
+
+  getSteerX(): number {
+    return this.steerNormX;
+  }
+
+  getSteerY(): number {
+    return this.steerNormY;
+  }
+
+  getCurveIntensity(): number {
+    return this.curveIntensity;
   }
 
   getRoadSpeed(): number {
@@ -356,127 +310,72 @@ export class BendingRoad {
     return this.scrollDistance;
   }
 
-  update(dt: number, elapsed: number, bendInput: number, paceDelta: number): void {
-    // Dynamic road speed (faster when surging or mid-whip!)
-    const targetSpeed = 54 + paceDelta * 14 + Math.min(10, this.whipEnergy * 7);
-    this.roadSpeed += (targetSpeed - this.roadSpeed) * Math.min(1, dt * 4.5);
-    this.scrollDistance += this.roadSpeed * dt;
+  update(dt: number, steerX: number, steerY: number, isSlowing: boolean): void {
+    const sx = Math.max(-1, Math.min(1, steerX));
+    const sy = Math.max(-1, Math.min(1, steerY));
+    this.steerNormX += (sx - this.steerNormX) * Math.min(1, dt * 11);
+    this.steerNormY += (sy - this.steerNormY) * Math.min(1, dt * 11);
 
-    // Scroll asphalt UV seamlessly
+    // Dynamic road speed (Slow down with Shift so chasing pack surges right up to the front!)
+    const targetSpeed = isSlowing ? 26 : 44;
+    this.roadSpeed += (targetSpeed - this.roadSpeed) * Math.min(1, dt * 5.0);
+    const advance = this.roadSpeed * dt;
+    this.scrollDistance += advance;
+
+    // Scroll asphalt UV backward as road extrudes forward at head!
     const uvScroll = (this.scrollDistance * 0.056) % 1;
-    this.textures.map.offset.y = -uvScroll;
-    this.textures.roughnessMap.offset.y = -uvScroll;
-    this.textures.bumpMap.offset.y = -uvScroll;
+    this.textures.map.offset.y = uvScroll;
+    this.textures.roughnessMap.offset.y = uvScroll;
+    this.textures.bumpMap.offset.y = uvScroll;
 
-    // Spring-damper for responsive, weighty road bending
-    const stiffness = 36;
-    const damping = 7.4;
-    const clampedInput = Math.max(-1, Math.min(1, bendInput));
-    const force = (clampedInput - this.bendPos) * stiffness - this.bendVel * damping;
-    this.bendVel += force * dt;
-    this.bendPos = Math.max(-1.25, Math.min(1.25, this.bendPos + this.bendVel * dt));
+    // Steer the LEADING HEAD of the road in 2D (Left/Right curves + Up/Down hills & plunges!)
+    // Note: Camera looks from +Z toward -Z, so screen-Right is -X in world space!
+    // We handle that sign cleanly here: steerX = +1 (Right on screen) moves headX toward -X!
+    const maxTurnRate = 34.0;
+    const maxClimbRate = 22.0;
 
-    // Detect rapid direction reversal -> amplify whip energy!
-    const inputDelta = Math.abs(clampedInput - this.prevBendInput);
-    this.prevBendInput = clampedInput;
-    const velocityMag = Math.abs(this.bendVel);
-    this.whipEnergy = Math.max(
-      0,
-      Math.min(1.6, this.whipEnergy * Math.exp(-dt * 2.1) + velocityMag * dt * 0.42 + inputDelta * 0.16),
+    // Soft elastic canyon walls at |headX| > 46 so you stay inside the scenic canyon corridor
+    const wallPushX =
+      Math.abs(this.headX) > 42
+        ? -Math.sign(this.headX) * (Math.abs(this.headX) - 42) * 3.8
+        : 0;
+    const targetVx = -sx * maxTurnRate + wallPushX;
+    this.headVx += (targetVx - this.headVx) * Math.min(1, dt * 8.5);
+    this.headX += this.headVx * dt;
+    this.headX = Math.max(-56, Math.min(56, this.headX));
+
+    // Elevation control (hills up to y = +22, sheer drops down to y = -5)
+    let targetVy = sy * maxClimbRate;
+    if (this.headY > 19 && targetVy > 0) targetVy *= Math.max(0, (23 - this.headY) / 4);
+    if (this.headY < -2 && targetVy < 0) targetVy *= Math.max(0, (this.headY + 6) / 4);
+    // Gentle drift toward neutral height when player isn't actively pitching up/down
+    if (Math.abs(sy) < 0.08) {
+      targetVy = (3.5 - this.headY) * 0.45;
+    }
+    this.headVy += (targetVy - this.headVy) * Math.min(1, dt * 8.5);
+    this.headY = Math.max(-6.5, Math.min(23.5, this.headY + this.headVy * dt));
+
+    // Banking tilts naturally into the curve
+    const targetBank = Math.max(-0.26, Math.min(0.26, -this.headVx * 0.0046));
+    this.headBank += (targetBank - this.headBank) * Math.min(1, dt * 7.5);
+
+    this.curveIntensity = Math.min(
+      1.5,
+      Math.abs(this.headVx) / maxTurnRate + Math.abs(this.headVy) / (maxClimbRate * 1.4),
     );
 
-    // Propagate lateral whip wave forward down the slice array
-    // Shift waveLine forward proportional to propagation speed
-    const propSlices = (96 * dt) / ((Z_START - Z_END) / (SLICE_COUNT - 1));
-    const shiftFrac = Math.min(0.95, propSlices);
-    for (let i = SLICE_COUNT - 1; i >= 1; i -= 1) {
-      const advected = this.waveLine[i] * (1 - shiftFrac) + this.waveLine[i - 1] * shiftFrac;
-      this.waveLine[i] = advected * (1 - dt * 0.72);
-    }
-    // Inject wave source near the foreground
-    const waveInject = this.bendVel * 1.12;
-    this.waveLine[0] = waveInject * 0.35;
-    this.waveLine[1] = waveInject * 0.7;
-    this.waveLine[2] = waveInject;
-
-    // Update traveling Whip-Snap seismic pulses
-    let strongestPulseZ = 999;
-    let strongestPulseAmp = 0;
-    for (const p of this.pulses) {
-      if (!p.active) continue;
-      p.age += dt;
-      p.z -= 118 * dt;
-      p.amplitude *= Math.exp(-dt * 0.85);
-      if (p.z < Z_END - 20 || p.amplitude < 0.25) {
-        p.active = false;
-      } else if (p.amplitude > strongestPulseAmp) {
-        strongestPulseAmp = p.amplitude;
-        strongestPulseZ = p.z;
+    // Exact diffusion-free ring shift extrusion
+    this.subOffset += advance;
+    while (this.subOffset >= SLICE_DZ) {
+      for (let i = SLICE_COUNT - 1; i >= 1; i -= 1) {
+        this.nodeX[i] = this.nodeX[i - 1];
+        this.nodeY[i] = this.nodeY[i - 1];
+        this.nodeBank[i] = this.nodeBank[i - 1];
       }
-    }
-
-    this.pulseMaterial.uniforms.uWaveZ.value = strongestPulseZ;
-    this.pulseMaterial.uniforms.uIntensity.value = Math.min(1, strongestPulseAmp / 5.5);
-    this.pulseMaterial.uniforms.uTime.value = elapsed;
-
-    // Evaluate spline positions, banking, velocities, and accelerations
-    const invDt = 1 / Math.max(0.001, dt);
-    for (let i = 0; i < SLICE_COUNT; i += 1) {
-      this.prevCenterX[i] = this.centerX[i];
-      this.prevVelX[i] = this.velX[i];
-
-      const z = this.sliceZ[i];
-      // Action envelope: anchored smoothly behind camera (z >= 10), ramps dramatically ahead
-      const forwardDist = Math.max(0, 12 - z);
-      const s = Math.min(1, forwardDist / 138);
-      const actionWeight = Math.min(1, forwardDist / 26);
-
-      // 1. Primary sweeping arc controlled by player bend
-      const curveX = this.bendPos * 36.0 * Math.pow(s, 1.55);
-
-      // 2. Dynamic S-whip wave propagating through the pack
-      const waveAmp = actionWeight * (1 - 0.25 * s);
-      const whipOffset = this.waveLine[i] * 2.45 * waveAmp;
-
-      // 3. Subtle organic canyon undulation + active Whip-Snap S-ripple
-      let pulseOffsetX = 0;
-      let pulseCrestY = 0;
-      let crestVal = 0;
-      for (const p of this.pulses) {
-        if (!p.active) continue;
-        const dz = z - p.z;
-        const env = Math.exp(-(dz * dz) * 0.0042);
-        // S-curve lateral snap wave!
-        pulseOffsetX += p.direction * p.amplitude * Math.sin(dz * 0.14) * env;
-        // Vertical traction-breaking bump crest!
-        pulseCrestY += p.amplitude * 0.24 * env;
-        crestVal = Math.max(crestVal, env * Math.min(1, p.amplitude / 5.5));
-      }
-
-      const ambientRollY = Math.sin(z * 0.035 - this.scrollDistance * 0.045) * 0.45 * actionWeight;
-
-      const x = curveX + whipOffset + pulseOffsetX;
-      this.centerX[i] = x;
-      this.elevY[i] = ambientRollY + pulseCrestY;
-      this.crestBoost[i] = crestVal;
-
-      const vx = (x - this.prevCenterX[i]) * invDt;
-      this.velX[i] = this.velX[i] * 0.52 + vx * 0.48;
-      const ax = (this.velX[i] - this.prevVelX[i]) * invDt;
-      this.accelX[i] = this.accelX[i] * 0.72 + Math.max(-78, Math.min(78, ax)) * 0.28;
-    }
-
-    // Compute curvature & banking per slice
-    const dzStep = Math.abs((Z_END - Z_START) / (SLICE_COUNT - 1));
-    const invDz2 = 1 / (dzStep * dzStep);
-    for (let i = 0; i < SLICE_COUNT; i += 1) {
-      const iPrev = Math.max(0, i - 1);
-      const iNext = Math.min(SLICE_COUNT - 1, i + 1);
-      const d2x = (this.centerX[iNext] - 2 * this.centerX[i] + this.centerX[iPrev]) * invDz2;
-      this.curvature[i] = d2x;
-      // Dramatic visual banking tilt proportional to local bend + whip velocity
-      const targetBank = Math.max(-0.24, Math.min(0.24, d2x * 16 + this.velX[i] * 0.0042));
-      this.bankAngle[i] += (targetBank - this.bankAngle[i]) * Math.min(1, dt * 10);
+      this.nodeX[0] = this.headX;
+      this.nodeY[0] = this.headY;
+      this.nodeBank[0] = this.headBank;
+      this.subOffset -= SLICE_DZ;
     }
 
     this.rebuildGeometry();
@@ -484,52 +383,86 @@ export class BendingRoad {
   }
 
   sampleAtZ(z: number, out: RoadSample): RoadSample {
-    const tRaw = (z - Z_START) / (Z_END - Z_START);
-    const t = Math.max(0, Math.min(1, tRaw));
-    const fIdx = t * (SLICE_COUNT - 1);
-    const i0 = Math.min(SLICE_COUNT - 2, Math.floor(fIdx));
-    const i1 = i0 + 1;
-    const frac = fIdx - i0;
+    // Slice i sits at z_i = Z_HEAD - subOffset - i * SLICE_DZ (with slice 0 continuously interpolated to head)
+    const distBehindHead = Math.max(0, Z_HEAD - z);
 
-    const cx = this.centerX[i0] + (this.centerX[i1] - this.centerX[i0]) * frac;
-    const y = this.elevY[i0] + (this.elevY[i1] - this.elevY[i0]) * frac;
-    const dz = this.sliceZ[i1] - this.sliceZ[i0];
-    const tangentX = (this.centerX[i1] - this.centerX[i0]) / dz;
+    // Interpolate seamlessly between live head (dist = 0) and node 0 (dist = subOffset)
+    const getPos = (dist: number): { x: number; y: number; bank: number } => {
+      if (dist <= this.subOffset && this.subOffset > 0.0001) {
+        const f = dist / this.subOffset;
+        return {
+          x: this.headX + (this.nodeX[0] - this.headX) * f,
+          y: this.headY + (this.nodeY[0] - this.headY) * f,
+          bank: this.headBank + (this.nodeBank[0] - this.headBank) * f,
+        };
+      }
+      const fIdx = Math.max(0, (dist - this.subOffset) / SLICE_DZ);
+      const i0 = Math.min(SLICE_COUNT - 2, Math.floor(fIdx));
+      const i1 = i0 + 1;
+      const frac = Math.min(1, fIdx - i0);
+      return {
+        x: this.nodeX[i0] + (this.nodeX[i1] - this.nodeX[i0]) * frac,
+        y: this.nodeY[i0] + (this.nodeY[i1] - this.nodeY[i0]) * frac,
+        bank: this.nodeBank[i0] + (this.nodeBank[i1] - this.nodeBank[i0]) * frac,
+      };
+    };
 
-    out.centerX = cx;
-    out.y = y;
-    out.tangentX = tangentX;
-    out.curvature = this.curvature[i0] + (this.curvature[i1] - this.curvature[i0]) * frac;
-    out.velX = this.velX[i0] + (this.velX[i1] - this.velX[i0]) * frac;
-    out.accelX = this.accelX[i0] + (this.accelX[i1] - this.accelX[i0]) * frac;
-    out.bankAngle = this.bankAngle[i0] + (this.bankAngle[i1] - this.bankAngle[i0]) * frac;
-    out.crestBoost = this.crestBoost[i0] + (this.crestBoost[i1] - this.crestBoost[i0]) * frac;
+    const eps = 2.0;
+    const pMid = getPos(distBehindHead);
+    // Ahead toward road head (+Z) has smaller distBehindHead; behind (-Z) has larger distBehindHead
+    const pFwd = getPos(Math.max(0, distBehindHead - eps));
+    const pBack = getPos(Math.min((SLICE_COUNT - 2) * SLICE_DZ, distBehindHead + eps));
+
+    const spanZ = Math.max(0.5, (distBehindHead + eps) - Math.max(0, distBehindHead - eps));
+    out.centerX = pMid.x;
+    out.y = pMid.y;
+    out.bankAngle = pMid.bank;
+    out.tangentX = (pFwd.x - pBack.x) / spanZ;
+    out.slopeY = (pFwd.y - pBack.y) / spanZ;
+    out.curvature = (pFwd.x - 2 * pMid.x + pBack.x) / (eps * eps);
+    out.crestCurvature = (pFwd.y - 2 * pMid.y + pBack.y) / (eps * eps);
     out.halfWidth = ROAD_HALF_WIDTH;
+    out.vergeHalfWidth = ROAD_HALF_WIDTH + VERGE_EXTRA;
     return out;
   }
 
   private rebuildGeometry(): void {
     const deckArr = this.deckPosAttr.array as Float32Array;
     const normArr = this.deckNormAttr.array as Float32Array;
-    const hullArr = this.hullPosAttr.array as Float32Array;
+    const terArr = this.terrainPosAttr.array as Float32Array;
     const railLArr = this.railLeftPos.array as Float32Array;
     const railRArr = this.railRightPos.array as Float32Array;
     const colLArr = this.railLeftColor.array as Float32Array;
     const colRArr = this.railRightColor.array as Float32Array;
 
     const hw = ROAD_HALF_WIDTH;
-    const railInner = hw + 0.04;
-    const railOuter = hw + 0.42;
+    const vergeW = ROAD_HALF_WIDTH + VERGE_EXTRA;
+    const railInner = vergeW - 0.14;
+    const railOuter = vergeW + 0.18;
 
     for (let i = 0; i < SLICE_COUNT; i += 1) {
-      const cx = this.centerX[i];
-      const cy = this.elevY[i];
-      const z = this.sliceZ[i];
-      const bank = this.bankAngle[i];
+      let cx: number;
+      let cy: number;
+      let bank: number;
+      let z: number;
+
+      if (i === 0) {
+        cx = this.headX;
+        cy = this.headY;
+        bank = this.headBank;
+        z = Z_HEAD;
+      } else {
+        const nIdx = i - 1;
+        cx = this.nodeX[nIdx];
+        cy = this.nodeY[nIdx];
+        bank = this.nodeBank[nIdx];
+        z = Z_HEAD - this.subOffset - nIdx * SLICE_DZ;
+      }
+
       const cosB = Math.cos(bank);
       const sinB = Math.sin(bank);
 
-      // Left & right deck edges rotated by bank
+      // Left & right asphalt deck edges
       const lx = cx - hw * cosB;
       const ly = cy - hw * sinB;
       const rx = cx + hw * cosB;
@@ -552,72 +485,78 @@ export class BendingRoad {
       normArr[dBase + 4] = ny;
       normArr[dBase + 5] = 0;
 
-      // Sculpted underside hull (4 pts per slice)
-      const hBase = i * 12;
-      const botHw = hw * 0.72;
-      const dropX = sinB * DECK_THICKNESS;
-      const dropY = -cosB * DECK_THICKNESS;
+      // Sculpted elevated verge & sheer cliff walls (6 pts per slice)
+      const tBase = i * 18;
+      const lVergeX = cx - vergeW * cosB;
+      const lVergeY = cy - vergeW * sinB - 0.18;
+      const rVergeX = cx + vergeW * cosB;
+      const rVergeY = cy + vergeW * sinB - 0.18;
 
-      // 0: Left top
-      hullArr[hBase + 0] = lx - 0.25 * cosB;
-      hullArr[hBase + 1] = ly - 0.25 * sinB - 0.04;
-      hullArr[hBase + 2] = z;
-      // 1: Left bottom
-      hullArr[hBase + 3] = cx - botHw * cosB + dropX;
-      hullArr[hBase + 4] = cy - botHw * sinB + dropY;
-      hullArr[hBase + 5] = z;
-      // 2: Right bottom
-      hullArr[hBase + 6] = cx + botHw * cosB + dropX;
-      hullArr[hBase + 7] = cy + botHw * sinB + dropY;
-      hullArr[hBase + 8] = z;
-      // 3: Right top
-      hullArr[hBase + 9] = rx + 0.25 * cosB;
-      hullArr[hBase + 10] = ry + 0.25 * sinB - 0.04;
-      hullArr[hBase + 11] = z;
+      const lCliffBotX = cx - (vergeW + 0.85) * cosB;
+      const lCliffBotY = lVergeY - CLIFF_DROP;
+      const rCliffBotX = cx + (vergeW + 0.85) * cosB;
+      const rCliffBotY = rVergeY - CLIFF_DROP;
 
-      // Edge tension energy rails (bright HDR amber-orange on outer bend edge, cyan calm)
+      // 0: Left cliff bottom
+      terArr[tBase + 0] = lCliffBotX;
+      terArr[tBase + 1] = lCliffBotY;
+      terArr[tBase + 2] = z;
+      // 1: Left shoulder lip
+      terArr[tBase + 3] = lVergeX;
+      terArr[tBase + 4] = lVergeY;
+      terArr[tBase + 5] = z;
+      // 2: Left curb join
+      terArr[tBase + 6] = lx;
+      terArr[tBase + 7] = ly - 0.03;
+      terArr[tBase + 8] = z;
+      // 3: Right curb join
+      terArr[tBase + 9] = rx;
+      terArr[tBase + 10] = ry - 0.03;
+      terArr[tBase + 11] = z;
+      // 4: Right shoulder lip
+      terArr[tBase + 12] = rVergeX;
+      terArr[tBase + 13] = rVergeY;
+      terArr[tBase + 14] = z;
+      // 5: Right cliff bottom
+      terArr[tBase + 15] = rCliffBotX;
+      terArr[tBase + 16] = rCliffBotY;
+      terArr[tBase + 17] = z;
+
+      // Subtle glowing cliff-lip guide rails (glow hotter on sharp bends!)
       const rBase = i * 6;
       railLArr[rBase + 0] = cx - railOuter * cosB;
-      railLArr[rBase + 1] = cy - railOuter * sinB + 0.16;
+      railLArr[rBase + 1] = cy - railOuter * sinB - 0.08;
       railLArr[rBase + 2] = z;
       railLArr[rBase + 3] = cx - railInner * cosB;
-      railLArr[rBase + 4] = cy - railInner * sinB + 0.12;
+      railLArr[rBase + 4] = cy - railInner * sinB - 0.12;
       railLArr[rBase + 5] = z;
 
       railRArr[rBase + 0] = cx + railInner * cosB;
-      railRArr[rBase + 1] = cy + railInner * sinB + 0.12;
+      railRArr[rBase + 1] = cy + railInner * sinB - 0.12;
       railRArr[rBase + 2] = z;
       railRArr[rBase + 3] = cx + railOuter * cosB;
-      railRArr[rBase + 4] = cy + railOuter * sinB + 0.16;
+      railRArr[rBase + 4] = cy + railOuter * sinB - 0.08;
       railRArr[rBase + 5] = z;
 
-      const tension = Math.min(1, Math.abs(this.curvature[i]) * 115 + Math.abs(this.velX[i]) * 0.025 + this.crestBoost[i] * 0.95);
-      const leftHot = Math.min(1, tension * (this.velX[i] > 0 || this.curvature[i] > 0 ? 1.25 : 0.55));
-      const rightHot = Math.min(1, tension * (this.velX[i] < 0 || this.curvature[i] < 0 ? 1.25 : 0.55));
-
-      const lr = 0.16 + leftHot * 1.48;
-      const lg = 0.62 + leftHot * 0.36;
-      const lb = 0.88 - leftHot * 0.65;
-
-      const rr = 0.16 + rightHot * 1.48;
-      const rg = 0.62 + rightHot * 0.36;
-      const rb = 0.88 - rightHot * 0.65;
+      const tension = Math.min(1, Math.abs(bank) * 4.5);
+      const lr = 0.28 + tension * 1.45;
+      const lg = 0.65 + tension * 0.35;
+      const lb = 0.85 - tension * 0.58;
 
       for (let v = 0; v < 2; v += 1) {
         colLArr[rBase + v * 3 + 0] = lr;
         colLArr[rBase + v * 3 + 1] = lg;
         colLArr[rBase + v * 3 + 2] = lb;
-
-        colRArr[rBase + v * 3 + 0] = rr;
-        colRArr[rBase + v * 3 + 1] = rg;
-        colRArr[rBase + v * 3 + 2] = rb;
+        colRArr[rBase + v * 3 + 0] = lr;
+        colRArr[rBase + v * 3 + 1] = lg;
+        colRArr[rBase + v * 3 + 2] = lb;
       }
     }
 
     this.deckPosAttr.needsUpdate = true;
     this.deckNormAttr.needsUpdate = true;
-    this.hullPosAttr.needsUpdate = true;
-    this.hullGeo.computeVertexNormals();
+    this.terrainPosAttr.needsUpdate = true;
+    this.terrainGeo.computeVertexNormals();
     this.railLeftPos.needsUpdate = true;
     this.railRightPos.needsUpdate = true;
     this.railLeftColor.needsUpdate = true;
@@ -625,38 +564,35 @@ export class BendingRoad {
   }
 
   private updateBeacons(): void {
-    const totalSpan = ARCH_COUNT * ARCH_SPACING;
     const scrollMod = this.scrollDistance % ARCH_SPACING;
     const sample: RoadSample = {
       centerX: 0,
       y: 0,
       tangentX: 0,
+      slopeY: 0,
       curvature: 0,
-      velX: 0,
-      accelX: 0,
+      crestCurvature: 0,
       bankAngle: 0,
-      crestBoost: 0,
       halfWidth: ROAD_HALF_WIDTH,
+      vergeHalfWidth: this.vergeHalfWidth,
     };
 
     let idx = 0;
     for (let i = 0; i < ARCH_COUNT; i += 1) {
-      const z = Z_START - 8 - i * ARCH_SPACING + scrollMod;
-      if (z < Z_END + 6 || z > Z_START + 4) {
-        // Place safely off-range
-      }
-      const clampedZ = Math.max(Z_END + 2, Math.min(Z_START - 2, z));
+      // Beacons move backward along -Z as the road extrudes forward at head!
+      const z = Z_HEAD - 2 - i * ARCH_SPACING - scrollMod;
+      const clampedZ = Math.max(this.zTail + 4, Math.min(Z_HEAD - 1, z));
       this.sampleAtZ(clampedZ, sample);
-      const yaw = Math.atan2(-sample.tangentX, 1);
-      const offset = ROAD_HALF_WIDTH + 0.58;
+      const yaw = Math.atan2(sample.tangentX, 1);
+      const offset = this.vergeHalfWidth - 0.15;
       const cosB = Math.cos(sample.bankAngle);
       const sinB = Math.sin(sample.bankAngle);
-      const scaleFade = z > Z_START - 2 || z < Z_END + 10 ? 0.001 : 1;
+      const scaleFade = z > Z_HEAD - 1.5 || z < this.zTail + 14 ? 0.001 : 1;
 
       for (const side of [-1, 1]) {
         this.dummy.position.set(
           sample.centerX + side * offset * cosB,
-          sample.y + side * offset * sinB - 0.15,
+          sample.y + side * offset * sinB - 0.16,
           clampedZ,
         );
         this.dummy.rotation.set(0, yaw, sample.bankAngle);
@@ -667,7 +603,6 @@ export class BendingRoad {
         idx += 1;
       }
     }
-    void totalSpan;
     this.beaconMesh.instanceMatrix.needsUpdate = true;
     this.beaconGlowMesh.instanceMatrix.needsUpdate = true;
   }
@@ -677,10 +612,9 @@ export class BendingRoad {
     this.textures.roughnessMap.dispose();
     this.textures.bumpMap.dispose();
     this.deckGeo.dispose();
-    this.hullGeo.dispose();
+    this.terrainGeo.dispose();
     this.railLeftGeo.dispose();
     this.railRightGeo.dispose();
-    this.pulseMaterial.dispose();
     this.beaconMesh.geometry.dispose();
     (this.beaconMesh.material as THREE.Material).dispose();
     this.beaconGlowMesh.geometry.dispose();
