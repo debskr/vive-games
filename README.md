@@ -8,6 +8,7 @@ A collection of web-based 3D & browser games organized in separate root folders 
 
 | Game | Folder | Play Live |
 | --- | --- | --- |
+| **Roadbender** — 3D Three.js skyway road-bending & convoy chaos | [`roadbender/`](./roadbender/) | https://debskr.github.io/vive-games/roadbender/ |
 | **Pacific Drift** — 3D Web3D coastal hydrofoil slalom & wave-rider | [`pacific-drift/`](./pacific-drift/) | https://debskr.github.io/vive-games/pacific-drift/ |
 | **Solaris Vanguard** — 3D Three.js hover-interceptor arena action | [`solaris-vanguard/`](./solaris-vanguard/) | https://debskr.github.io/vive-games/solaris-vanguard/ |
 

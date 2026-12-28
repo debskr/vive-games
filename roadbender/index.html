@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#141824" />
+    <title>ROADBENDER — Skyway Whiplash</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M10 3 L22 3 L28 29 L4 29 Z' fill='%23232938' stroke='%23ff9c38' stroke-width='2'/%3E%3Cpath d='M16 6 L16 26' stroke='%23ffd35a' stroke-width='2.5' stroke-dasharray='4 3'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <canvas id="game-canvas" aria-label="Roadbender 3D Skyway"></canvas>
+
+    <!-- Active Gameplay HUD -->
+    <div id="hud" class="hud hidden" aria-live="polite">
+      <div class="hud-top">
+        <!-- Top Left: Convoy Counter & Score -->
+        <div class="cluster convoy-cluster">
+          <div class="convoy-header">
+            <span class="cluster-eyebrow">CONVOY REMAINING</span>
+            <span id="convoy-count" class="convoy-count">16 / 16</span>
+          </div>
+          <div id="convoy-pips" class="convoy-pips" aria-label="Convoy vehicle roster"></div>
+          <div class="score-row">
+            <span id="hud-score" class="score-value">0</span>
+            <span id="hud-combo" class="combo-badge hidden">x2 WHIPLASH</span>
+          </div>
+        </div>
+
+        <!-- Top Center: Live Kill Feed / Takedown Callouts -->
+        <div id="kill-feed" class="kill-feed"></div>
+
+        <!-- Top Right: Timer & Quick Controls -->
+        <div class="cluster controls-cluster">
+          <div class="timer-block">
+            <span class="cluster-eyebrow">TIME</span>
+            <span id="hud-timer" class="timer-value">00:00.0</span>
+          </div>
+          <div class="icon-actions">
+            <button id="mute-button" class="icon-btn" type="button" title="Toggle Audio (M)" aria-label="Toggle Audio">
+              SFX
+            </button>
+            <button id="pause-button" class="icon-btn" type="button" title="Pause (P)" aria-label="Pause Game">
+              II
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Telemetry Bar: Road Bend Gauge + Whip-Snap Meter -->
+      <div class="hud-bottom">
+        <div class="bend-telemetry">
+          <div class="bend-bar-wrap">
+            <span class="bend-dir-label">L</span>
+            <div class="bend-track">
+              <div class="bend-center-tick"></div>
+              <div id="bend-indicator" class="bend-indicator"></div>
+            </div>
+            <span class="bend-dir-label">R</span>
+          </div>
+          <div class="whip-row">
+            <button id="whip-hud-button" class="whip-meter-btn" type="button">
+              <span class="whip-label">WHIP-SNAP</span>
+              <span class="whip-bar-bg"><span id="whip-fill" class="whip-fill"></span></span>
+              <span id="whip-key-hint" class="whip-key">SPACE</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Touch-only Ergonomic Road Drag Bar -->
+        <div id="touch-controls" class="touch-controls">
+          <div id="touch-slider" class="touch-slider" role="slider" aria-label="Drag to bend road">
+            <span class="touch-arrows">&larr; DRAG TO BEND ROAD &rarr;</span>
+            <div id="touch-knob" class="touch-knob"></div>
+          </div>
+          <button id="touch-whip-btn" class="touch-whip-btn" type="button">
+            WHIP<br /><span>SNAP</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Title Overlay (Rendered over live animated 3D canyon skyway) -->
+    <div id="title-overlay" class="overlay">
+      <div class="title-card">
+        <div class="brand-eyebrow">YOU ARE THE HIGHWAY</div>
+        <h1 class="game-title">ROAD<span>BENDER</span></h1>
+        <p class="game-tagline">
+          Bend and whip the canyon skyway beneath a furious pack of drifting racers, muscle coupes, SUVs, pickups, express buses, and heavy semis. Break their traction, trigger pileups, and fling every vehicle into the gorge.
+        </p>
+
+        <div class="mode-selector" role="group" aria-label="Convoy Size">
+          <button id="mode-16" class="mode-btn active" type="button" data-size="16">
+            <strong>STANDARD CONVOY</strong>
+            <span>16 Vehicles · All 6 Classes</span>
+          </button>
+          <button id="mode-24" class="mode-btn" type="button" data-size="24">
+            <strong>MEGA CONVOY</strong>
+            <span>24 Vehicles · Chaos Endurance</span>
+          </button>
+        </div>
+
+        <button id="start-button" class="primary-cta" type="button">
+          BEND THE ROAD
+        </button>
+
+        <div class="controls-legend">
+          <div class="legend-item"><kbd>A / D</kbd> or <kbd>Mouse</kbd><span>Curve &amp; Whip Road</span></div>
+          <div class="legend-item"><kbd>SPACE</kbd> / <kbd>Click</kbd><span>Whip-Snap Shockwave</span></div>
+          <div class="legend-item"><kbd>W / S</kbd><span>Boost / Coil G-Force</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pause Overlay -->
+    <div id="pause-overlay" class="overlay hidden">
+      <div class="modal-card">
+        <div class="brand-eyebrow">SKYWAY SUSPENDED</div>
+        <h2 class="modal-title">PAUSED</h2>
+        <div class="modal-actions">
+          <button id="resume-button" class="primary-cta" type="button">RESUME</button>
+          <button id="pause-restart-button" class="secondary-cta" type="button">RESTART CONVOY</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over Overlay (All Cars Destroyed!) -->
+    <div id="gameover-overlay" class="overlay hidden">
+      <div class="modal-card gameover-card">
+        <div class="brand-eyebrow">ALL VEHICLES DESTROYED</div>
+        <h2 id="end-title" class="modal-title">GAME OVER</h2>
+        <div class="end-subtitle">CONVOY COMPLETELY WIPED OUT</div>
+
+        <div class="rank-banner">
+          <div class="rank-badge-wrap">
+            <span class="rank-label">RANK</span>
+            <span id="end-rank" class="rank-letter">S</span>
+          </div>
+          <div class="end-metrics">
+            <div class="metric">
+              <span>SCORE</span>
+              <strong id="end-score">0</strong>
+            </div>
+            <div class="metric">
+              <span>CLEAR TIME</span>
+              <strong id="end-time">00:00.0</strong>
+            </div>
+            <div class="metric">
+              <span>MAX COMBO</span>
+              <strong id="end-combo">x1</strong>
+            </div>
+          </div>
+        </div>
+
+        <div id="end-breakdown" class="class-breakdown"></div>
+
+        <div class="modal-actions">
+          <button id="replay-button" class="primary-cta" type="button">PLAY AGAIN</button>
+          <button id="menu-button" class="secondary-cta" type="button">TITLE SCREEN</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
