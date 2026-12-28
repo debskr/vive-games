@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1d2e">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M3 21c4-4 7-4 11 0s7 4 15-2l-5-11-9 5-6-3z' fill='%23ffbe55'/%3E%3C/svg%3E">
+  <title>Pacific Drift · Web3D</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0a1829;
+      color: #fff;
+      font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+      overscroll-behavior: none;
+    }
+    canvas {
+      display: block;
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    [hidden] { display: none !important; }
+    #hud { pointer-events: none; z-index: 3; }
+    #status {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      padding: 20px 26px;
+      max-width: 90%;
+      text-align: center;
+      background: rgba(9, 24, 38, 0.92);
+      border: 1px solid rgba(255, 206, 130, 0.35);
+      border-radius: 14px;
+      backdrop-filter: blur(14px);
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      z-index: 20;
+    }
+
+    /* Interactive overlays */
+    .ui-overlay {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 10;
+      pointer-events: none;
+      padding: 20px;
+    }
+    .ui-card {
+      pointer-events: auto;
+      width: min(528px, 92vw);
+      padding: 28px 26px 24px;
+      border-radius: 18px;
+      background: linear-gradient(165deg, rgba(10, 26, 42, 0.86), rgba(8, 17, 30, 0.92));
+      border: 1px solid rgba(255, 205, 126, 0.34);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(16px);
+      text-align: center;
+    }
+    .eyebrow {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.28em;
+      text-transform: uppercase;
+      color: #6ce8ff;
+      margin-bottom: 6px;
+    }
+    .title {
+      margin: 0;
+      font-size: clamp(32px, 6.5vw, 48px);
+      font-weight: 900;
+      letter-spacing: 0.1em;
+      line-height: 1.04;
+      background: linear-gradient(180deg, #fff8e6 0%, #ffc76a 65%, #f08a42 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .subtitle {
+      margin: 10px auto 18px;
+      font-size: 14px;
+      line-height: 1.55;
+      color: rgba(235, 243, 252, 0.84);
+      max-width: 400px;
+    }
+    .controls-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin: 0 0 20px;
+      text-align: left;
+    }
+    .ctrl-pill {
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      font-size: 12px;
+      color: rgba(240, 247, 255, 0.88);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      white-space: nowrap;
+    }
+    .ctrl-pill kbd {
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: rgba(255, 200, 110, 0.18);
+      border: 1px solid rgba(255, 200, 110, 0.4);
+      color: #ffe3a8;
+      white-space: nowrap;
+    }
+    .btn-row {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    .btn-primary {
+      cursor: pointer;
+      border: 0;
+      padding: 13px 28px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #ffd272, #f28a38);
+      color: #160c04;
+      font: 900 14px/1 inherit;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      box-shadow: 0 10px 28px rgba(242, 138, 56, 0.36);
+      transition: transform 140ms ease, filter 140ms ease;
+    }
+    .btn-primary:hover { transform: translateY(-2px); filter: brightness(1.06); }
+    .btn-primary:active { transform: translateY(0); }
+    .btn-ghost {
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px 18px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      color: #eef6ff;
+      font: 700 13px/1 inherit;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      transition: background 140ms ease, border-color 140ms ease;
+    }
+    .btn-ghost:hover {
+      background: rgba(255, 255, 255, 0.16);
+      border-color: rgba(255, 210, 130, 0.55);
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin: 14px 0 18px;
+    }
+    .stat-box {
+      padding: 10px 8px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .stat-label {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: rgba(186, 224, 245, 0.78);
+    }
+    .stat-val {
+      margin-top: 4px;
+      font-size: 20px;
+      font-weight: 900;
+      color: #fff6e0;
+    }
+    .medal-badge {
+      display: inline-block;
+      margin: 8px 0 2px;
+      padding: 5px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+    }
+    .medal-gold { background: rgba(255, 206, 75, 0.22); border: 1px solid #ffd56b; color: #ffe699; }
+    .medal-silver { background: rgba(200, 224, 242, 0.2); border: 1px solid #c7dff2; color: #e8f4ff; }
+    .medal-bronze { background: rgba(226, 146, 92, 0.22); border: 1px solid #e59a64; color: #ffd0aa; }
+
+    /* Bottom quick-action bar */
+    #controls-bar {
+      position: fixed;
+      bottom: max(22px, env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      justify-content: center;
+      gap: 6px;
+      width: max-content;
+      max-width: calc(100vw - 16px);
+      z-index: 8;
+      flex-wrap: nowrap;
+    }
+    .hud-btn {
+      cursor: pointer;
+      background: rgba(10, 28, 42, 0.76);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      color: #f4f9ff;
+      font: 600 12px/1 inherit;
+      min-height: 36px;
+      padding: 0 13px;
+      white-space: nowrap;
+      border-radius: 999px;
+      backdrop-filter: blur(14px);
+      transition: background 120ms ease, border-color 120ms ease, transform 100ms ease;
+    }
+    .hud-btn:hover { background: rgba(18, 46, 68, 0.88); border-color: rgba(255, 210, 128, 0.55); }
+    .hud-btn:active { transform: scale(0.96); }
+    .hud-btn.boost-btn {
+      background: linear-gradient(135deg, rgba(255, 196, 76, 0.94), rgba(240, 122, 48, 0.94));
+      color: #160c04;
+      border-color: rgba(255, 236, 178, 0.85);
+      font-weight: 800;
+      letter-spacing: 0.08em;
+    }
+    .hud-btn.boost-btn.active {
+      filter: brightness(1.18);
+      box-shadow: 0 0 18px rgba(100, 235, 255, 0.65);
+    }
+
+    @media (max-width: 600px) {
+      .controls-grid { grid-template-columns: 1fr; }
+      .ui-card { padding: 22px 18px 18px; }
+      #controls-bar { gap: 5px; }
+      .hud-btn { font-size: 11px; padding: 0 10px; min-height: 34px; }
+    }
+  </style>
+  <script type="importmap">
+    {"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/"}}
+  </script>
+</head>
+<body>
+  <canvas id="gl"></canvas><canvas id="gpu" hidden></canvas><canvas id="hud"></canvas>
+  <div id="status" role="status">Loading Pacific Drift …</div>
+
+  <!-- Title / Launch Overlay -->
+  <div id="overlay-title" class="ui-overlay" hidden>
+    <div class="ui-card">
+      <div class="eyebrow">Web3D Coastal Hydrofoil Arcade</div>
+      <h1 class="title">PACIFIC DRIFT</h1>
+      <p class="subtitle">
+        Carve across rolling Pacific swells, weave past volcanic sea stacks and the headland lighthouse, and thread all <strong>10 sea gates</strong> before time runs out.
+      </p>
+      <div class="controls-grid">
+        <div class="ctrl-pill"><kbd>WASD</kbd><kbd>Arrows</kbd> Steer</div>
+        <div class="ctrl-pill"><kbd>Space</kbd><kbd>Shift</kbd> Boost</div>
+        <div class="ctrl-pill"><kbd>T</kbd><kbd>C</kbd> Sky &amp; Camera</div>
+        <div class="ctrl-pill"><kbd>M</kbd><kbd>P</kbd><kbd>R</kbd> Audio · Pause · Reset</div>
+      </div>
+      <div class="btn-row">
+        <button id="btn-launch" class="btn-primary" type="button">Launch Run</button>
+        <a class="btn-ghost" href="../">← Vive Games</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pause / End Run Overlay -->
+  <div id="overlay-result" class="ui-overlay" hidden>
+    <div class="ui-card">
+      <div id="res-eyebrow" class="eyebrow">Run Complete</div>
+      <h2 id="res-title" class="title" style="font-size:clamp(28px,5.5vw,40px)">BAY CLEARED</h2>
+      <div id="res-medal" class="medal-badge medal-gold" hidden>Gold Hydrofoil</div>
+      <p id="res-subtitle" class="subtitle" style="margin-bottom:10px"></p>
+      <div id="res-stats" class="stats-grid">
+        <div class="stat-box"><div class="stat-label">Time</div><div id="stat-time" class="stat-val">0.0s</div></div>
+        <div class="stat-box"><div class="stat-label">Score</div><div id="stat-score" class="stat-val">0</div></div>
+        <div class="stat-box"><div class="stat-label">Best</div><div id="stat-best" class="stat-val">--</div></div>
+      </div>
+      <div class="btn-row">
+        <button id="btn-primary-action" class="btn-primary" type="button">Race Again</button>
+        <button id="btn-secondary-action" class="btn-ghost" type="button" hidden>Restart</button>
+        <a class="btn-ghost" href="../">← Vive Games</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Quick Controls Bar -->
+  <nav id="controls-bar" aria-label="Game controls" hidden>
+    <button id="btn-sky" class="hud-btn" type="button">T · Golden</button>
+    <button id="btn-cam" class="hud-btn" type="button">C · Chase</button>
+    <button id="btn-sound" class="hud-btn" type="button" aria-pressed="false">M · Audio</button>
+    <button id="btn-pause" class="hud-btn" type="button" title="Pause (Esc / P)">⏸</button>
+    <button id="btn-boost" class="hud-btn boost-btn" type="button">BOOST</button>
+  </nav>
+
+  <script type="module">
+    const message = document.querySelector('#status');
+    function fail(error) {
+      console.error(error);
+      message.hidden = false;
+      message.textContent = location.protocol === 'file:'
+        ? 'Open this game through a local server (node server.mjs) or GitHub Pages.'
+        : String(error?.message || error);
+    }
+    addEventListener('error', e => fail(e.error || e.message));
+    addEventListener('unhandledrejection', e => fail(e.reason));
+    try {
+      const { start } = await import('./runtime.js');
+      await start();
+      message.hidden = true;
+    } catch (error) {
+      fail(error);
+    }
+  </script>
+</body>
+</html>
